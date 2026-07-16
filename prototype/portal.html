@@ -306,15 +306,17 @@
           $("#page").innerHTML = `<div class="p-card"><p style="text-align:center;color:#8f959e;padding:36px">未找到当前签约主体信息</p></div>`;
           return;
         }
+        const term =
+          c.term === "后付" && c.termDays ? `后付 · ${c.termDays} 天` : c.term || "—";
+        // 仅展示客户自身可见的签约资料；不含「备注」等内部批注
         const rows = [
           ["签约主体名称", c.name],
           ["销售对接", c.sales || "—"],
           ["合作类型", c.type || "—"],
-          ["账期", c.term || "—"],
-          ["联系邮箱", c.email || "—"],
+          ["账期", term],
           ["签约日期", c.created || "—"],
           ["下属账户数", `${c.accounts} 个`],
-          ["备注", c.note || "—"],
+          ["联系邮箱", c.email || "—", true],
         ];
         $("#page").innerHTML = `
           <div class="p-card">
@@ -325,8 +327,8 @@
             <div class="info-grid">
               ${rows
                 .map(
-                  ([k, v]) =>
-                    `<div class="info-row"><span class="info-k">${k}</span><span class="info-v">${v}</span></div>`
+                  ([k, v, wide]) =>
+                    `<div class="info-row${wide ? " wide" : ""}"><span class="info-k">${k}</span><span class="info-v">${v}</span></div>`
                 )
                 .join("")}
             </div>
