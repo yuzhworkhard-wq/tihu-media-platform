@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>醍醐媒介管理平台 · 入口</title>
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        min-height: 100vh;
+        font-family: "Plus Jakarta Sans", "PingFang SC", system-ui, sans-serif;
+        background: linear-gradient(160deg, #0f172a 0%, #1e293b 40%, #312e81 100%);
+        color: #f8fafc;
+        display: grid;
+        place-items: center;
+        padding: 32px 20px;
+      }
+      .wrap {
+        width: min(920px, 100%);
+      }
+      .brand {
+        margin-bottom: 28px;
+      }
+      .brand h1 {
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .brand p {
+        margin-top: 8px;
+        color: #94a3b8;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      a.card {
+        display: block;
+        text-decoration: none;
+        color: inherit;
+        border-radius: 16px;
+        padding: 24px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        transition: transform 0.18s, background 0.18s, border-color 0.18s;
+      }
+      a.card:hover {
+        transform: translateY(-3px);
+        background: rgba(255, 255, 255, 0.1);
+        border-color: rgba(255, 255, 255, 0.22);
+      }
+      a.card.portal {
+        background: linear-gradient(145deg, rgba(91, 108, 255, 0.25), rgba(255, 255, 255, 0.06));
+      }
+      .tag {
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 999px;
+        margin-bottom: 12px;
+      }
+      .tag.a {
+        background: #1e293b;
+        color: #93c5fd;
+      }
+      .tag.p {
+        background: rgba(91, 108, 255, 0.35);
+        color: #e0e7ff;
+      }
+      a.card h2 {
+        font-size: 18px;
+        margin-bottom: 8px;
+      }
+      a.card p {
+        font-size: 13px;
+        color: #cbd5e1;
+        line-height: 1.55;
+      }
+      .meta {
+        margin-top: 24px;
+        font-size: 12px;
+        color: #64748b;
+        line-height: 1.7;
+      }
+      .meta code {
+        background: rgba(255, 255, 255, 0.08);
+        padding: 1px 6px;
+        border-radius: 4px;
+      }
+      @media (max-width: 720px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="brand">
+        <h1>醍醐媒介管理平台</h1>
+        <p>
+          客户签约、广告账户、水单充值与内部协同的全流程线上化<br />
+          内部管理端 × 客户门户端 双端入口
+        </p>
+      </div>
+      <div class="grid">
+        <a class="card" href="./admin.html">
+          <span class="tag a">ADMIN</span>
+          <h2>内部管理端</h2>
+          <p>
+            飞书登录 · 客户签约 / 开户 / 账户 / 需求 / 财务管理 · 业务线与角色权限 · 操作日志留痕
+          </p>
+        </a>
+        <a class="card portal" href="./portal.html">
+          <span class="tag p">PORTAL</span>
+          <h2>客户门户端</h2>
+          <p>
+            邀请注册 · 广告账户查询 · 自助开户申请 · 水单充值与历史查询
+          </p>
+        </a>
+      </div>
+      <div class="meta">
+        建议浏览宽度 ≥1024，主稿 1440 · 暂无手机端
+      </div>
+    </div>
+  </body>
+</html>

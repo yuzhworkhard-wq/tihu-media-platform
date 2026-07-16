@@ -1,0 +1,1866 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>醍醐媒介 · 内部管理端</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./css/shared.css" />
+    <link rel="stylesheet" href="./css/admin.css" />
+  </head>
+  <body class="admin">
+    <div id="app"></div>
+    <script src="./js/data.js"></script>
+    <script src="./js/utils.js"></script>
+    <script>
+      const D = window.TIHU;
+      let authed = sessionStorage.getItem("tihu_admin") === "1";
+
+      const esc = (s) =>
+        String(s == null ? "" : s)
+          .replace(/&/g, "&amp;")
+          .replace(/"/g, "&quot;")
+          .replace(/</g, "&lt;");
+
+      /* ============ 导航与图标（线性 SVG，stroke 1.6） ============ */
+      const ICO = {
+        contracts: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
+        "open-account": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>`,
+        accounts: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18M15.5 14.5h2"/></svg>`,
+        demands: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="17" rx="2.5"/><path d="M8.5 9.5h7M8.5 13h7M8.5 16.5h4"/></svg>`,
+        finance: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M9.2 9.6h4.2a1.9 1.9 0 1 1 0 3.8h-2.8a1.9 1.9 0 1 0 0 3.8h4.6"/></svg>`,
+        permissions: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.4-3 8.4-7 9.5C8 19.4 5 15.4 5 11V6z"/><path d="M9.2 11.8l2 2 3.6-3.8"/></svg>`,
+        logs: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`,
+      };
+
+      const NAV = [
+        { id: "contracts", label: "客户签约管理", group: "业务" },
+        { id: "open-account", label: "开户管理", group: "媒体需求" },
+        { id: "accounts", label: "账户管理", group: "媒体需求" },
+        { id: "demands", label: "需求管理", group: "媒体需求" },
+        { id: "finance", label: "财务管理", group: "财务" },
+        { id: "permissions", label: "权限管理", group: "系统" },
+        { id: "logs", label: "操作日志", group: "系统" },
+      ];
+
+      function roleInfo() {
+        return D.roles[D.role] || D.roles.admin;
+      }
+      function allowedNav() {
+        return roleInfo().nav;
+      }
+      function operator() {
+        return roleInfo().label;
+      }
+      function filterPlat(list) {
+        return D.platform === "ALL" ? list.slice() : list.filter((x) => x.platform === D.platform);
+      }
+      function platName(p) {
+        return p === "A" ? "出海 A" : p === "B" ? "本土 B" : "全部";
+      }
+
+      /* ============ 渲染入口 ============ */
+      function render() {
+        const app = $("#app");
+        if (!authed) {
+          app.innerHTML = loginView();
+          bindLogin();
+          return;
+        }
+        let r = route();
+        if (r === "login" || r === "home" || !r) r = allowedNav()[0];
+        if (!allowedNav().includes(r)) r = allowedNav()[0];
+        app.innerHTML = shell(r);
+        mountPage(r);
+        bindShell();
+      }
+
+      /* ============ 登录页（3.1.1 飞书扫码 / 一键登录） ============ */
+      function qrSvg() {
+        let seed = 20260715;
+        const rnd = () => {
+          seed = (seed * 1664525 + 1013904223) % 4294967296;
+          return seed / 4294967296;
+        };
+        const n = 25, c = 6;
+        let r = "";
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            const inFinder = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
+            if (inFinder) continue;
+            if (rnd() > 0.52) r += `<rect x="${x * c}" y="${y * c}" width="${c}" height="${c}" fill="#1F2329"/>`;
+          }
+        }
+        const finder = (fx, fy) =>
+          `<rect x="${fx * c}" y="${fy * c}" width="${7 * c}" height="${7 * c}" fill="#1F2329"/>` +
+          `<rect x="${(fx + 1) * c}" y="${(fy + 1) * c}" width="${5 * c}" height="${5 * c}" fill="#fff"/>` +
+          `<rect x="${(fx + 2) * c}" y="${(fy + 2) * c}" width="${3 * c}" height="${3 * c}" fill="#1F2329"/>`;
+        r += finder(0, 0) + finder(n - 7, 0) + finder(0, n - 7);
+        return `<svg viewBox="0 0 ${n * c} ${n * c}" width="148" height="148" role="img" aria-label="飞书登录二维码">${r}</svg>`;
+      }
+
+      function loginView() {
+        return `
+        <div class="a-login">
+          <div class="a-login-card">
+            <div class="a-login-brand">
+              <span class="logo">醍</span>
+              <h1>醍醐媒介管理平台</h1>
+              <p>内部管理端</p>
+            </div>
+            <div class="a-login-tabs" id="login-tabs">
+              <button class="active" data-tab="qr">扫码登录</button>
+              <button data-tab="onekey">飞书一键登录</button>
+            </div>
+            <div id="tab-qr" class="a-qr-pane">
+              <div class="a-qr" id="qr-login" title="点击模拟扫码授权">${qrSvg()}</div>
+              <p class="a-qr-tip">使用飞书扫一扫，或一键授权登录</p>
+            </div>
+            <div id="tab-onekey" class="a-onekey-pane hidden">
+              <div class="feishu-mark">飞书</div><br />
+              <button class="a-btn a-btn-primary a-btn-block" id="feishu-login">飞书一键登录</button>
+            </div>
+            <p class="a-login-note">
+              登录需已在权限中台开通媒介平台访问权限<br />
+              演示环境 · <a href="./index.html">返回入口</a> · <a href="./portal.html">客户门户</a>
+            </p>
+          </div>
+        </div>`;
+      }
+
+      function bindLogin() {
+        const doLogin = () => {
+          authed = true;
+          sessionStorage.setItem("tihu_admin", "1");
+          toast("登录成功");
+          location.hash = "#/contracts";
+          render();
+        };
+        $("#login-tabs")?.addEventListener("click", (e) => {
+          const b = e.target.closest("button[data-tab]");
+          if (!b) return;
+          $$("#login-tabs button").forEach((x) => x.classList.toggle("active", x === b));
+          $("#tab-qr").classList.toggle("hidden", b.dataset.tab !== "qr");
+          $("#tab-onekey").classList.toggle("hidden", b.dataset.tab !== "onekey");
+        });
+        $("#qr-login")?.addEventListener("click", doLogin);
+        $("#feishu-login")?.addEventListener("click", doLogin);
+      }
+
+      /* ============ 壳（侧栏 + 顶栏） ============ */
+      function shell(active) {
+        const info = roleInfo();
+        const items = NAV.filter((n) => allowedNav().includes(n.id));
+        let lastGroup = "";
+        const navHtml = items
+          .map((n) => {
+            let g = "";
+            if (n.group !== lastGroup) {
+              g = `<div class="group">${n.group}</div>`;
+              lastGroup = n.group;
+            }
+            return `${g}<a href="#/${n.id}" class="${active === n.id ? "active" : ""}">${ICO[n.id]}<span>${n.label}</span></a>`;
+          })
+          .join("");
+        const title = NAV.find((n) => n.id === active)?.label || "工作台";
+        const platCtl =
+          info.platform === "ALL"
+            ? `<div class="seg" id="plat-seg">
+                <button data-p="ALL" class="${D.platform === "ALL" ? "active" : ""}">全部</button>
+                <button data-p="A" class="${D.platform === "A" ? "active" : ""}">出海 A</button>
+                <button data-p="B" class="${D.platform === "B" ? "active" : ""}">本土 B</button>
+              </div>`
+            : `<span class="plat-badge ${info.platform === "B" ? "b" : "a"}">${platName(info.platform)}</span>`;
+        const roleOpts = Object.entries(D.roles)
+          .map(([k, r]) => `<option value="${k}" ${D.role === k ? "selected" : ""}>${r.label}</option>`)
+          .join("");
+        return `
+        <div class="a-app">
+          <aside class="a-sidebar">
+            <div class="a-brand">
+              <span class="mark">醍</span>
+              <div class="txt"><strong>醍醐媒介</strong><span>内部管理端</span></div>
+            </div>
+            <nav class="a-nav">${navHtml}</nav>
+            <div class="a-side-foot">签约 · 开户 · 账户 · 财务协同</div>
+          </aside>
+          <div class="a-main">
+            <header class="a-topbar">
+              <div class="a-top-left">
+                <h1>${title}</h1>
+                ${platCtl}
+              </div>
+              <div class="a-top-right">
+                <label class="a-user">身份
+                  <select id="role-sel">${roleOpts}</select>
+                </label>
+                <a class="a-btn a-btn-outline a-btn-sm" href="./portal.html">客户门户</a>
+                <button class="a-btn a-btn-outline a-btn-sm" id="logout">退出</button>
+              </div>
+            </header>
+            <div class="a-content" id="page"></div>
+          </div>
+        </div>`;
+      }
+
+      function bindShell() {
+        $("#plat-seg")?.addEventListener("click", (e) => {
+          const b = e.target.closest("button[data-p]");
+          if (!b) return;
+          D.platform = b.dataset.p;
+          toast(`已切换至${platName(D.platform)}业务视图`);
+          render();
+        });
+        $("#role-sel")?.addEventListener("change", (e) => {
+          D.role = e.target.value;
+          const info = roleInfo();
+          D.platform = info.platform === "ALL" ? "ALL" : info.platform;
+          toast(`已切换身份：${info.label}`);
+          const cur = route();
+          if (!allowedNav().includes(cur)) location.hash = `#/${allowedNav()[0]}`;
+          render();
+        });
+        $("#logout")?.addEventListener("click", () => {
+          sessionStorage.removeItem("tihu_admin");
+          authed = false;
+          location.hash = "#/login";
+          render();
+        });
+      }
+
+      function mountPage(r) {
+        const map = {
+          contracts: pageContracts,
+          "open-account": pageOpen,
+          accounts: pageAccounts,
+          demands: pageDemands,
+          finance: pageFinance,
+          permissions: pagePerms,
+          logs: pageLogs,
+        };
+        (map[r] || pageContracts)();
+      }
+
+      /* ============ 通用组件 ============ */
+      function xBtn() {
+        return `<button class="a-modal-x" onclick="closeModal()" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+      }
+      function icoQuestion() {
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.4 2.4 0 1 1 3.3 2.2c-.7.4-1.4.9-1.4 1.7V14"/><circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none"/></svg>`;
+      }
+      function icoAlert() {
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.4" r="0.8" fill="currentColor" stroke="none"/></svg>`;
+      }
+      function icoPencil() {
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M14.5 7.5l3 3"/></svg>`;
+      }
+
+      function confirmModal({ title, html, okText = "确认", danger = false, onOk }) {
+        openModal(`
+          <div class="a-modal modal-sm">
+            <div class="a-modal-hd"><span>${title}</span>${xBtn()}</div>
+            <div class="a-modal-bd">
+              <div class="a-confirm">
+                <span class="ic ${danger ? "danger" : "warn"}">${danger ? icoAlert() : icoQuestion()}</span>
+                <div><p>${html}</p></div>
+              </div>
+            </div>
+            <div class="a-modal-ft">
+              <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+              <button class="a-btn ${danger ? "a-btn-danger" : "a-btn-primary"}" id="cfm-ok">${okText}</button>
+            </div>
+          </div>`);
+        $("#cfm-ok").onclick = () => {
+          closeModal();
+          onOk && onOk();
+        };
+      }
+
+      /* —— 校验 —— */
+      function vErr(fieldElId, msg) {
+        const el = document.getElementById(fieldElId);
+        const f = el ? el.closest(".a-field") : null;
+        if (!f) return;
+        f.classList.add("has-err");
+        let e = f.querySelector(".a-err");
+        if (!e) {
+          e = document.createElement("div");
+          e.className = "a-err";
+          f.appendChild(e);
+        }
+        e.textContent = msg;
+      }
+      function vErrEl(el, msg) {
+        const f = el.closest(".a-field");
+        if (!f) return;
+        f.classList.add("has-err");
+        let e = f.querySelector(".a-err");
+        if (!e) {
+          e = document.createElement("div");
+          e.className = "a-err";
+          f.appendChild(e);
+        }
+        e.textContent = msg;
+      }
+      function vClearEl(el) {
+        const f = el.closest(".a-field");
+        if (!f) return;
+        f.classList.remove("has-err");
+        f.querySelector(".a-err")?.remove();
+      }
+      function vClearAll() {
+        $$(".a-field.has-err").forEach((f) => {
+          f.classList.remove("has-err");
+          f.querySelector(".a-err")?.remove();
+        });
+      }
+      function vFocusFirst() {
+        const f = $(".a-field.has-err input, .a-field.has-err select, .a-field.has-err textarea, .a-field.has-err .a-ss-input, .a-field.has-err .a-ms-ctl");
+        f && f.focus();
+      }
+
+      /* —— 可搜索下拉 —— */
+      function ssHtml(id, { placeholder = "请选择", value = "" } = {}) {
+        return `<div class="a-ss" id="${id}" data-value="${esc(value)}">
+          <input class="a-ss-input" placeholder="${placeholder}" value="${esc(value)}" autocomplete="off" />
+          <svg class="a-ss-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+          <div class="a-ss-list hidden"></div>
+        </div>`;
+      }
+      function ssBind(id, opts, onChange) {
+        const root = document.getElementById(id);
+        if (!root) return;
+        root._opts = opts;
+        const input = root.querySelector(".a-ss-input");
+        const list = root.querySelector(".a-ss-list");
+        let hi = -1;
+        const items = () => $$(".a-ss-item", list);
+        const renderList = (kw) => {
+          const k = (kw || "").toLowerCase();
+          const m = opts.filter((o) => !k || o.toLowerCase().includes(k));
+          list.innerHTML = m.length
+            ? m.map((o) => `<div class="a-ss-item${o === root.dataset.value ? " sel" : ""}" data-v="${esc(o)}">${o}</div>`).join("")
+            : `<div class="a-ss-none">无匹配选项</div>`;
+          hi = -1;
+        };
+        const open = (kw) => {
+          renderList(kw);
+          list.classList.remove("hidden");
+        };
+        const close = () => list.classList.add("hidden");
+        const choose = (v) => {
+          root.dataset.value = v;
+          input.value = v;
+          close();
+          vClearEl(root);
+          onChange && onChange(v);
+        };
+        input.addEventListener("focus", () => open(""));
+        input.addEventListener("input", () => {
+          root.dataset.value = "";
+          open(input.value);
+          onChange && onChange("");
+        });
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            if (list.classList.contains("hidden")) open(input.value);
+            const arr = items();
+            if (!arr.length) return;
+            hi = e.key === "ArrowDown" ? (hi + 1) % arr.length : (hi - 1 + arr.length) % arr.length;
+            arr.forEach((el, i) => el.classList.toggle("hover", i === hi));
+            arr[hi].scrollIntoView({ block: "nearest" });
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const arr = items();
+            if (hi >= 0 && arr[hi]) choose(arr[hi].dataset.v);
+            else if (arr.length === 1) choose(arr[0].dataset.v);
+          } else if (e.key === "Escape") {
+            close();
+          }
+        });
+        list.addEventListener("mousedown", (e) => {
+          const it = e.target.closest(".a-ss-item");
+          if (it) {
+            e.preventDefault();
+            choose(it.dataset.v);
+          }
+        });
+      }
+      function ssValue(id) {
+        const root = document.getElementById(id);
+        return root ? root.dataset.value || "" : "";
+      }
+      function ssText(id) {
+        const root = document.getElementById(id);
+        return root ? root.querySelector(".a-ss-input").value.trim() : "";
+      }
+
+      /* —— 多选下拉（chips） —— */
+      function msHtml(id, placeholder = "请选择") {
+        return `<div class="a-ms" id="${id}" data-ph="${esc(placeholder)}">
+          <div class="a-ms-ctl" tabindex="0"></div>
+          <svg class="a-ms-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+          <div class="a-ms-list hidden"></div>
+        </div>`;
+      }
+      function msBind(id, opts, selected = [], onChange) {
+        const root = document.getElementById(id);
+        if (!root) return;
+        root._sel = selected.filter((v) => opts.includes(v));
+        root._opts = opts;
+        const ctl = root.querySelector(".a-ms-ctl");
+        const list = root.querySelector(".a-ms-list");
+        const drawCtl = () => {
+          ctl.innerHTML = root._sel.length
+            ? root._sel.map((v) => `<span class="a-chip"><span>${v}</span><button type="button" data-x="${esc(v)}">✕</button></span>`).join("")
+            : `<span class="a-ms-ph">${root.dataset.ph}</span>`;
+        };
+        const drawList = () => {
+          list.innerHTML = opts
+            .map((o) => `<label class="a-ms-item"><input type="checkbox" data-v="${esc(o)}" ${root._sel.includes(o) ? "checked" : ""}/><span>${o}</span></label>`)
+            .join("");
+        };
+        drawCtl();
+        drawList();
+        ctl.addEventListener("click", (e) => {
+          const x = e.target.closest("[data-x]");
+          if (x) {
+            root._sel = root._sel.filter((v) => v !== x.dataset.x);
+            drawCtl();
+            drawList();
+            onChange && onChange(root._sel);
+            return;
+          }
+          const wasOpen = !list.classList.contains("hidden");
+          list.classList.toggle("hidden", wasOpen);
+          root.classList.toggle("open", !wasOpen);
+        });
+        list.addEventListener("change", (e) => {
+          const cb = e.target.closest("input[type=checkbox]");
+          if (!cb) return;
+          if (cb.checked) {
+            if (!root._sel.includes(cb.dataset.v)) root._sel.push(cb.dataset.v);
+          } else {
+            root._sel = root._sel.filter((v) => v !== cb.dataset.v);
+          }
+          drawCtl();
+          vClearEl(root);
+          onChange && onChange(root._sel);
+        });
+      }
+      function msValues(id) {
+        const root = document.getElementById(id);
+        return root ? root._sel || [] : [];
+      }
+
+      /* —— 邮箱 chips —— */
+      function chipsHtml(id, placeholder = "输入邮箱，回车或点「添加」") {
+        return `<div class="a-chipbox" id="${id}">
+          <div class="a-chips-row">
+            <input class="a-chip-input" type="email" placeholder="${esc(placeholder)}" autocomplete="off" />
+            <button type="button" class="a-btn a-btn-outline" data-add>＋ 添加</button>
+          </div>
+          <div class="a-chips"></div>
+        </div>`;
+      }
+      function chipsBind(id, initial = []) {
+        const root = document.getElementById(id);
+        if (!root) return;
+        root._vals = [...initial];
+        const input = root.querySelector(".a-chip-input");
+        const box = root.querySelector(".a-chips");
+        const draw = () => {
+          box.innerHTML = root._vals
+            .map((v) => `<span class="a-chip"><span>${v}</span><button type="button" data-x="${esc(v)}">✕</button></span>`)
+            .join("");
+        };
+        const add = () => {
+          const v = input.value.trim();
+          if (!v) return;
+          if (!isEmail(v)) {
+            vErrEl(root, "邮箱格式不正确，示例 name@company.com");
+            return;
+          }
+          vClearEl(root);
+          if (!root._vals.includes(v)) root._vals.push(v);
+          input.value = "";
+          draw();
+        };
+        root.querySelector("[data-add]").addEventListener("click", add);
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            add();
+          }
+        });
+        box.addEventListener("click", (e) => {
+          const x = e.target.closest("[data-x]");
+          if (x) {
+            root._vals = root._vals.filter((v) => v !== x.dataset.x);
+            draw();
+          }
+        });
+        draw();
+      }
+      function chipsValues(id) {
+        const root = document.getElementById(id);
+        return root ? root._vals || [] : [];
+      }
+
+      /* —— 分页 / 空态 / 行高亮 —— */
+      function pagerHtml(p) {
+        let nums = "";
+        for (let i = 1; i <= p.pages; i++) {
+          nums += `<button class="pg ${i === p.page ? "active" : ""}" data-pg="${i}">${i}</button>`;
+        }
+        return `<div class="a-pager"><span>共 ${p.total} 条</span>
+          <div class="a-pager-btns">
+            <button class="pg" data-pg="${p.page - 1}" ${p.page <= 1 ? "disabled" : ""}>‹</button>${nums}
+            <button class="pg" data-pg="${p.page + 1}" ${p.page >= p.pages ? "disabled" : ""}>›</button>
+          </div></div>`;
+      }
+      function emptyRow(colspan) {
+        return `<tr><td class="a-empty-cell" colspan="${colspan}">
+          <div class="a-empty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6"/></svg>
+            <p>无匹配记录</p>
+            <button class="a-btn a-btn-outline a-btn-sm" data-clearf>清除筛选</button>
+          </div>
+        </td></tr>`;
+      }
+      function flashRows(tbodySel, ids) {
+        ids.forEach((id) => {
+          const tr = $(`${tbodySel} tr[data-id="${id}"]`);
+          if (tr) {
+            tr.classList.remove("row-flash");
+            void tr.offsetWidth;
+            tr.classList.add("row-flash");
+          }
+        });
+      }
+      function consumeFlash(key, tbodySel) {
+        const ids = (D.flashQueue[key] || []).splice(0);
+        if (ids.length) flashRows(tbodySel, ids);
+      }
+
+      /* 下拉全局关闭（只绑定一次） */
+      if (!window.__ddCloser) {
+        window.__ddCloser = true;
+        document.addEventListener("click", (e) => {
+          $$(".a-ss").forEach((ss) => {
+            if (!ss.contains(e.target)) ss.querySelector(".a-ss-list")?.classList.add("hidden");
+          });
+          $$(".a-ms").forEach((ms) => {
+            if (!ms.contains(e.target)) {
+              ms.classList.remove("open");
+              ms.querySelector(".a-ms-list")?.classList.add("hidden");
+            }
+          });
+        });
+      }
+
+      /* ============ 3.1.4 客户签约管理 ============ */
+      function pageContracts() {
+        const all = filterPlat(D.contracts);
+        const salesOpts = D.platform === "ALL" ? [...D.sales.A, ...D.sales.B] : D.sales[D.platform];
+        let pg = 1;
+
+        $("#page").innerHTML = `
+          <div class="a-card">
+            <div class="a-toolbar">
+              <input id="f-name" placeholder="客户签约主体名称" style="min-width:180px" />
+              <div style="min-width:170px">${msHtml("f-sales", "销售（可多选）")}</div>
+              <select id="f-type"><option value="">合作类型</option><option>自投</option><option>代投</option></select>
+              <input id="f-date" type="date" title="签约日期" />
+              <div class="spacer"></div>
+              <button class="a-btn a-btn-outline" id="btn-invite">邀请注册</button>
+              <button class="a-btn a-btn-primary" id="btn-new">新建签约主体</button>
+            </div>
+            <div class="a-table-wrap">
+              <table class="a-table">
+                <thead><tr>
+                  <th>客户签约主体</th><th>销售</th><th>联系邮箱</th><th>合作类型</th>
+                  <th>下属账户数</th><th>创建时间</th><th>备注</th><th class="col-ops">操作</th>
+                </tr></thead>
+                <tbody id="ct-tbody"></tbody>
+              </table>
+            </div>
+            <div id="ct-pager"></div>
+          </div>`;
+
+        const filtered = () => {
+          const kw = ($("#f-name")?.value || "").trim().toLowerCase();
+          const sales = msValues("f-sales");
+          const type = $("#f-type")?.value || "";
+          const date = $("#f-date")?.value || "";
+          return all.filter((c) => {
+            if (kw && !c.name.toLowerCase().includes(kw)) return false;
+            if (sales.length && !sales.includes(c.sales)) return false;
+            if (type && c.type !== type) return false;
+            if (date && c.created !== date) return false;
+            return true;
+          });
+        };
+
+        const clearFilters = () => {
+          $("#f-name").value = "";
+          $("#f-type").value = "";
+          $("#f-date").value = "";
+          msBind("f-sales", salesOpts, [], () => {
+            pg = 1;
+            draw();
+          });
+          pg = 1;
+          draw();
+        };
+
+        function draw() {
+          const p = paginate(filtered(), pg);
+          pg = p.page;
+          $("#ct-tbody").innerHTML = p.rows.length
+            ? p.rows
+                .map(
+                  (c) => `<tr data-id="${c.id}">
+              <td>${c.name}</td><td>${c.sales}</td><td>${c.email}</td><td>${c.type}</td>
+              <td class="num">${c.accounts}</td><td>${c.created}</td>
+              <td>${c.note || "—"}</td>
+              <td class="col-ops"><button class="a-link" data-edit="${c.id}">编辑</button></td>
+            </tr>`
+                )
+                .join("")
+            : emptyRow(8);
+          $("#ct-pager").innerHTML = pagerHtml(p);
+          $$("#ct-tbody [data-edit]").forEach((b) => b.addEventListener("click", () => modalContract(b.dataset.edit)));
+          $("#ct-tbody [data-clearf]")?.addEventListener("click", clearFilters);
+        }
+
+        msBind("f-sales", salesOpts, [], () => {
+          pg = 1;
+          draw();
+        });
+        ["f-name", "f-type", "f-date"].forEach((id) => {
+          $("#" + id)?.addEventListener("input", () => {
+            pg = 1;
+            draw();
+          });
+        });
+        $("#ct-pager").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-pg]");
+          if (!b || b.disabled) return;
+          pg = Number(b.dataset.pg);
+          draw();
+        });
+        $("#btn-new")?.addEventListener("click", () => modalContract());
+        $("#btn-invite")?.addEventListener("click", modalInvite);
+        draw();
+      }
+
+      /* 新建 / 编辑 弹窗（同款视觉；仅主体名不可变更） */
+      function modalContract(editId) {
+        const c = editId ? D.contracts.find((x) => x.id === editId) : null;
+        const isEdit = !!c;
+        const needPlatPick = !isEdit && D.platform === "ALL";
+        let plat = isEdit ? c.platform : D.platform === "ALL" ? "A" : D.platform;
+
+        openModal(`
+          <div class="a-modal modal-md">
+            <div class="a-modal-hd"><span>${isEdit ? "编辑签约主体" : "新建签约主体"}</span>${xBtn()}</div>
+            <div class="a-modal-bd">
+              <div class="a-form-grid two">
+                <div class="a-field ${needPlatPick ? "" : "span2"}"><label>签约主体名字<span class="req">*</span></label>
+                  <input id="m-name" value="${isEdit ? esc(c.name) : ""}" ${isEdit ? "readonly" : ""} placeholder="与营业执照名称一致" />
+                  ${isEdit ? `<div class="f-hint">主体名字不可变更</div>` : ""}
+                </div>
+                ${needPlatPick ? `<div class="a-field"><label>业务类型<span class="req">*</span></label>
+                  <select id="m-plat"><option value="A">出海</option><option value="B">本土</option></select>
+                </div>` : ""}
+                <div class="a-field"><label>销售<span class="req">*</span></label>${ssHtml("m-sales", { placeholder: "搜索选择销售", value: isEdit ? c.sales : "" })}</div>
+                <div class="a-field"><label>联系邮箱<span class="req">*</span></label>
+                  <input id="m-email" type="email" value="${isEdit ? esc(c.email) : ""}" placeholder="name@company.com" /></div>
+                <div class="a-field"><label>合作类型<span class="req">*</span></label>
+                  <select id="m-type"><option ${isEdit && c.type === "自投" ? "selected" : ""}>自投</option><option ${isEdit && c.type === "代投" ? "selected" : ""}>代投</option></select></div>
+                <div class="a-field"><label>账期<span class="req">*</span></label>
+                  <select id="m-term"><option ${isEdit && c.term === "预付" ? "selected" : ""}>预付</option><option ${isEdit && c.term === "后付" ? "selected" : ""}>后付</option></select></div>
+                <div class="a-field ${isEdit && c.term === "后付" ? "" : "hidden"}" id="m-days-w"><label>账期天数<span class="req">*</span></label>
+                  <input id="m-days" type="number" min="1" value="${isEdit && c.termDays ? c.termDays : ""}" placeholder="如 30" /></div>
+                <div class="a-field"><label>下属账户数</label>
+                  <input id="m-acc" value="${isEdit ? c.accounts : 0}" disabled />
+                  <div class="f-hint">由绑定该主体的账户数据自动统计</div></div>
+                <div class="a-field"><label>签约日期<span class="req">*</span></label>
+                  <input id="m-date" type="date" value="${isEdit ? c.created : ""}" /></div>
+                <div class="a-field span2"><label>备注</label>
+                  <textarea id="m-note" placeholder="选填">${isEdit ? esc(c.note || "") : ""}</textarea></div>
+              </div>
+              ${!isEdit && !needPlatPick ? `<p class="hint" style="margin-top:10px">将按当前业务类型归为「${plat === "A" ? "出海" : "本土"}」主体</p>` : ""}
+            </div>
+            <div class="a-modal-ft">
+              <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+              <button class="a-btn a-btn-primary" id="m-save">${isEdit ? "保存修改" : "创建主体"}</button>
+            </div>
+          </div>`);
+
+        const bindSales = () => ssBind("m-sales", D.sales[plat], () => {});
+        bindSales();
+        if (needPlatPick) {
+          $("#m-plat").addEventListener("change", (e) => {
+            plat = e.target.value;
+            const root = $("#m-sales");
+            root.dataset.value = "";
+            root.querySelector(".a-ss-input").value = "";
+            bindSales();
+          });
+        }
+        $("#m-term").addEventListener("change", (e) => {
+          $("#m-days-w").classList.toggle("hidden", e.target.value !== "后付");
+        });
+        $("#m-email").addEventListener("blur", () => {
+          const v = $("#m-email").value.trim();
+          if (v && !isEmail(v)) vErr("m-email", "邮箱格式不正确，示例 name@company.com");
+          else vClearEl($("#m-email"));
+        });
+
+        $("#m-save").onclick = () => {
+          vClearAll();
+          const name = $("#m-name").value.trim();
+          const sales = ssValue("m-sales") || ssText("m-sales");
+          const email = $("#m-email").value.trim();
+          const term = $("#m-term").value;
+          const days = Number($("#m-days")?.value);
+          const date = $("#m-date").value;
+          let bad = false;
+          if (!isEdit && !name) { vErr("m-name", "请填写签约主体名字"); bad = true; }
+          if (!sales || !D.sales[plat].includes(sales)) { vErrEl($("#m-sales"), "请从列表中选择销售"); bad = true; }
+          if (!email) { vErr("m-email", "请填写联系邮箱"); bad = true; }
+          else if (!isEmail(email)) { vErr("m-email", "邮箱格式不正确，示例 name@company.com"); bad = true; }
+          if (term === "后付" && (!days || days < 1)) { vErr("m-days", "后付需填写账期天数（正整数）"); bad = true; }
+          if (!date) { vErr("m-date", "请选择签约日期"); bad = true; }
+          if (bad) return vFocusFirst();
+
+          if (isEdit) {
+            c.sales = sales;
+            c.email = email;
+            c.type = $("#m-type").value;
+            c.term = term;
+            c.termDays = term === "后付" ? days : 0;
+            c.created = date;
+            c.note = $("#m-note").value.trim();
+            D.log(`编辑签约主体：${c.name}`);
+            closeModal();
+            toast("已保存修改");
+          } else {
+            D.contracts.unshift({
+              id: uid("c"), name, sales, email,
+              type: $("#m-type").value, term, termDays: term === "后付" ? days : 0,
+              accounts: 0, created: date, note: $("#m-note").value.trim(), platform: plat,
+            });
+            D.recountContracts();
+            D.log(`新建签约主体：${name}`);
+            closeModal();
+            toast(`签约主体已创建 · ${name}`);
+          }
+          pageContracts();
+        };
+      }
+
+      /* 邀请注册（主体可搜索，选择后即生成链接） */
+      function modalInvite() {
+        openModal(`
+          <div class="a-modal modal-md">
+            <div class="a-modal-hd"><span>邀请注册</span>${xBtn()}</div>
+            <div class="a-modal-bd">
+              <div class="a-form-grid">
+                <div class="a-field"><label>客户签约主体<span class="req">*</span></label>
+                  ${ssHtml("inv-c", { placeholder: "搜索签约主体名称" })}
+                  <div class="f-hint">注册完成后账户自动绑定所选主体，并按邀请人角色区分客户类型</div>
+                </div>
+                <div class="a-field"><label>邀请注册链接</label>
+                  <div class="a-chips-row">
+                    <input id="inv-link" readonly value="选择签约主体后自动生成" style="flex:1" />
+                    <button class="a-btn a-btn-outline" id="inv-copy" disabled>复制</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="a-modal-ft">
+              <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+              <button class="a-btn a-btn-primary" id="inv-go" disabled>打开门户注册页</button>
+            </div>
+          </div>`);
+        const names = filterPlat(D.contracts).map((c) => c.name);
+        ssBind("inv-c", names, (v) => {
+          if (!v) return;
+          const link = `${location.origin}${location.pathname.replace("admin.html", "portal.html")}#/register?c=${encodeURIComponent(v)}`;
+          $("#inv-link").value = link;
+          $("#inv-copy").disabled = false;
+          $("#inv-go").disabled = false;
+          D.log(`生成邀请注册链接：${v}`);
+        });
+        $("#inv-copy").onclick = () => {
+          navigator.clipboard?.writeText($("#inv-link").value);
+          toast("邀请链接已复制");
+        };
+        $("#inv-go").onclick = () => {
+          const v = ssValue("inv-c");
+          if (!v) return;
+          sessionStorage.setItem("tihu_invite_contract", v);
+          location.href = "./portal.html#/register";
+        };
+      }
+
+      /* ============ 3.1.6.1 开户管理 ============ */
+      function pageOpen() {
+        const all = filterPlat(D.openApps);
+        const pending = all.filter((o) => o.status === "待开户").length;
+        const done = all.filter((o) => o.status === "开户完成").length;
+        let pg = 1;
+
+        $("#page").innerHTML = `
+          <div class="a-metrics">
+            <div class="a-metric"><span class="label">待开户</span><div class="value warning">${pending}</div></div>
+            <div class="a-metric"><span class="label">开户完成</span><div class="value success">${done}</div></div>
+            <div class="a-metric"><span class="label">总申请数</span><div class="value">${all.length}</div></div>
+          </div>
+          <div class="a-card">
+            <div class="a-toolbar">
+              <div style="min-width:200px">${ssHtml("oa-f-c", { placeholder: "签约主体（可搜索）" })}</div>
+              <select id="oa-f-st"><option value="">状态</option><option>待开户</option><option>开户完成</option></select>
+              <div class="spacer"></div>
+              <button class="a-btn a-btn-primary" id="oa-new">发起开户申请</button>
+            </div>
+            <p class="hint">列表仅展示当前用户维度提交的申请数据</p>
+            <div class="a-table-wrap">
+              <table class="a-table">
+                <thead><tr>
+                  <th>签约主体</th><th>开户主体</th><th>开户数量</th><th>营业执照</th>
+                  <th>绑定BC</th><th>绑定邮箱</th><th>状态</th><th>开户时间</th>
+                </tr></thead>
+                <tbody id="oa-tbody"></tbody>
+              </table>
+            </div>
+            <div id="oa-pager"></div>
+          </div>`;
+
+        const filtered = () => {
+          const kw = ssText("oa-f-c").toLowerCase();
+          const st = $("#oa-f-st")?.value || "";
+          return all.filter((o) => {
+            if (kw && !o.contract.toLowerCase().includes(kw)) return false;
+            if (st && o.status !== st) return false;
+            return true;
+          });
+        };
+        const clearFilters = () => {
+          const root = $("#oa-f-c");
+          root.dataset.value = "";
+          root.querySelector(".a-ss-input").value = "";
+          $("#oa-f-st").value = "";
+          pg = 1;
+          draw();
+        };
+        function draw() {
+          const p = paginate(filtered(), pg);
+          pg = p.page;
+          $("#oa-tbody").innerHTML = p.rows.length
+            ? p.rows
+                .map(
+                  (o) => `<tr data-id="${o.id}">
+              <td>${o.contract}</td><td>${o.entity}</td><td class="num">${o.qty}</td>
+              <td><button class="a-link" data-lic="${o.id}">预览</button></td>
+              <td>${o.bc}</td><td>${o.emails}</td>
+              <td>${badge(o.status)}</td><td>${o.time}</td>
+            </tr>`
+                )
+                .join("")
+            : emptyRow(8);
+          $("#oa-pager").innerHTML = pagerHtml(p);
+          $$("#oa-tbody [data-lic]").forEach((b) => b.addEventListener("click", () => modalLicense(b.dataset.lic)));
+          $("#oa-tbody [data-clearf]")?.addEventListener("click", clearFilters);
+          consumeFlash("openApps", "#oa-tbody");
+        }
+        ssBind("oa-f-c", [...new Set(all.map((o) => o.contract))], () => {
+          pg = 1;
+          draw();
+        });
+        $("#oa-f-c .a-ss-input").addEventListener("input", () => {
+          pg = 1;
+          draw();
+        });
+        $("#oa-f-st").addEventListener("input", () => {
+          pg = 1;
+          draw();
+        });
+        $("#oa-pager").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-pg]");
+          if (!b || b.disabled) return;
+          pg = Number(b.dataset.pg);
+          draw();
+        });
+        $("#oa-new").addEventListener("click", modalOpenApp);
+        draw();
+      }
+
+      function modalLicense(id) {
+        const o = D.openApps.find((x) => x.id === id);
+        if (!o) return;
+        openModal(`
+          <div class="a-modal modal-md">
+            <div class="a-modal-hd"><span>营业执照预览 · ${o.entity}</span>${xBtn()}</div>
+            <div class="a-modal-bd">
+              <p class="hint" style="margin-bottom:8px">${o.license || "license.pdf"} · PDF</p>
+              <div style="border:1px solid var(--a-border-light);border-radius:8px;background:#fff;padding:28px 32px;box-shadow:var(--a-sh-card)">
+                <div style="text-align:center;border-bottom:1px solid var(--a-border-light);padding-bottom:14px;margin-bottom:16px">
+                  <div style="font-size:17px;font-weight:600;letter-spacing:6px">营业执照</div>
+                  <div style="font-size:11px;color:var(--a-text-3);margin-top:4px">统一社会信用代码 91${String(Math.abs(o.id.split("").reduce((s, c) => s + c.charCodeAt(0), 0))).padEnd(14, "0").slice(0, 14)}XA</div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:12px;color:var(--a-text-2)">
+                  <div>名　称：<span style="color:var(--a-text)">${o.entity}</span></div>
+                  <div>类　型：有限责任公司</div>
+                  <div>关联签约主体：${o.contract}</div>
+                  <div>登记状态：存续</div>
+                </div>
+              </div>
+            </div>
+            <div class="a-modal-ft"><button class="a-btn a-btn-primary" onclick="closeModal()">关闭</button></div>
+          </div>`);
+      }
+
+      function modalOpenApp() {
+        openModal(`
+          <div class="a-modal modal-lg">
+            <div class="a-modal-hd"><span>发起开户申请</span>${xBtn()}</div>
+            <div class="a-modal-bd">
+              <div class="a-form-grid two">
+                <div class="a-field"><label>平台<span class="req">*</span></label>
+                  <select id="oa-plat"><option>TikTok</option><option>Kwai</option></select></div>
+                <div class="a-field"><label>签约主体<span class="req">*</span></label>${ssHtml("oa-c", { placeholder: "搜索选择签约主体" })}</div>
+                <div class="a-field"><label>开户主体<span class="req">*</span></label>
+                  <input id="oa-e" placeholder="开户公司主体名称" /></div>
+                <div class="a-field"><label>开户数量<span class="req">*</span></label>
+                  <input id="oa-q" type="number" min="1" step="1" value="1" /></div>
+                <div class="a-field"><label>产品链接<span class="req">*</span></label>
+                  <input id="oa-link" maxlength="255" placeholder="https:// 开头，不超过 255 字符" /></div>
+                <div class="a-field"><label>产品类型<span class="req">*</span></label>
+                  <select id="oa-pt"><option>App 应用</option><option>电商</option><option>游戏</option><option>其他</option></select></div>
+                <div class="a-field"><label>广告账户名称<span class="req">*</span></label>
+                  <input id="oa-an" placeholder="如 XH_TT_New" /></div>
+                <div class="a-field"><label>账户时区<span class="req">*</span></label>${ssHtml("oa-tz", { placeholder: "搜索时区，如 Shanghai" })}</div>
+                <div class="a-field"><label>账户币种<span class="req">*</span></label>
+                  <select id="oa-cur"><option>USD</option><option>BRL</option></select></div>
+                <div class="a-field"><label>绑定BC<span class="req">*</span></label>${msHtml("oa-bc", "选择 BC（可多选）")}</div>
+                <div class="a-field span2"><label>绑定邮箱<span class="req">*</span></label>
+                  ${chipsHtml("oa-mails")}
+                </div>
+                <div class="a-field span2"><label>营业执照附件（PDF）<span class="req">*</span></label>
+                  <div class="a-upload" id="oa-file" tabindex="0">点击选择营业执照文件<br /><strong>仅支持 PDF</strong></div>
+                </div>
+              </div>
+            </div>
+            <div class="a-modal-ft">
+              <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+              <button class="a-btn a-btn-primary" id="oa-save">提交申请</button>
+            </div>
+          </div>`);
+
+        const contractNames = filterPlat(D.contracts).map((c) => c.name);
+        ssBind("oa-c", contractNames, () => {});
+        ssBind("oa-tz", D.timezones, () => {});
+        const bcOpts = () => {
+          if ($("#oa-plat").value === "Kwai") return D.bcs.KWAI;
+          if (D.platform === "ALL") {
+            const cn = ssValue("oa-c");
+            const cObj = D.contracts.find((x) => x.name === cn);
+            return cObj ? D.bcs[cObj.platform] : [...D.bcs.A, ...D.bcs.B];
+          }
+          return D.bcs[D.platform];
+        };
+        msBind("oa-bc", bcOpts(), [], () => {});
+        $("#oa-plat").addEventListener("change", () => msBind("oa-bc", bcOpts(), [], () => {}));
+        chipsBind("oa-mails");
+
+        let license = "";
+        $("#oa-file").addEventListener("click", () => {
+          const e = $("#oa-e").value.trim();
+          license = `${e || "business"}_license.pdf`;
+          $("#oa-file").classList.add("done");
+          $("#oa-file").innerHTML = `已选择：${license}<br /><strong>点击重新选择</strong>`;
+          vClearEl($("#oa-file"));
+        });
+
+        $("#oa-save").onclick = () => {
+          vClearAll();
+          const contract = ssValue("oa-c");
+          const entity = $("#oa-e").value.trim();
+          const qty = Number($("#oa-q").value);
+          const link = $("#oa-link").value.trim();
+          const an = $("#oa-an").value.trim();
+          const tz = ssValue("oa-tz");
+          const bc = msValues("oa-bc");
+          const mails = chipsValues("oa-mails");
+          let bad = false;
+          if (!contract) { vErrEl($("#oa-c"), "请从列表中选择签约主体"); bad = true; }
+          if (!entity) { vErr("oa-e", "请填写开户主体"); bad = true; }
+          if (!qty || qty < 1 || !Number.isInteger(qty)) { vErr("oa-q", "开户数量须为正整数"); bad = true; }
+          if (!link) { vErr("oa-link", "请填写产品链接"); bad = true; }
+          else if (link.length > 255) { vErr("oa-link", "产品链接不能超过 255 个字符"); bad = true; }
+          if (!an) { vErr("oa-an", "请填写广告账户名称"); bad = true; }
+          if (!tz) { vErrEl($("#oa-tz"), "请从列表中选择账户时区"); bad = true; }
+          if (!bc.length) { vErrEl($("#oa-bc"), "请至少选择一个 BC"); bad = true; }
+          if (!mails.length) { vErrEl($("#oa-mails"), "请至少添加一个绑定邮箱"); bad = true; }
+          if (!license) { vErrEl($("#oa-file"), "请上传营业执照 PDF"); bad = true; }
+          if (bad) return vFocusFirst();
+
+          const cObj = D.contracts.find((x) => x.name === contract);
+          const plat = cObj ? cObj.platform : D.platform === "ALL" ? "A" : D.platform;
+          const media = $("#oa-plat").value;
+          const row = {
+            id: uid("o"), contract, entity, qty, an,
+            bc: bc.join(", "), emails: mails.join(", "), license,
+            status: "待开户", time: "—", platform: plat, media,
+            tz, cur: $("#oa-cur").value, from: operator(),
+          };
+          D.openApps.unshift(row);
+          D.demands.unshift({
+            id: uid("d"), from: operator(), type: "开户需求", contract,
+            account: "—", openAppId: row.id,
+            detail: `开户申请：${media}，${qty}个账户`,
+            time: fmtDateTime(), status: "待确认", platform: plat,
+          });
+          D.log(`发起开户申请：${media}，${qty}个账户（${entity}）`);
+          D.save && D.save();
+          closeModal();
+          toast("开户申请已提交 · 已进入需求管理待确认");
+          pageOpen();
+        };
+      }
+
+      /* ============ 3.1.6.2 账户管理 ============ */
+      function pageAccounts() {
+        const all = filterPlat(D.accounts);
+        const total = all.length;
+        const active = all.filter((a) => a.status === "活跃").length;
+        const totalBal = all.reduce((s, a) => s + a.balance, 0);
+        const pendingCnt = all.filter((a) => a.pending).length;
+        let pg = 1;
+
+        $("#page").innerHTML = `
+          <div class="a-metrics">
+            <div class="a-metric"><span class="label">账户总数</span><div class="value">${total}</div></div>
+            <div class="a-metric"><span class="label">活跃账户</span><div class="value success">${active}</div></div>
+            <div class="a-metric"><span class="label">总余额 (USD)</span><div class="value">$${fmtMoney(totalBal)}</div></div>
+            <div class="a-metric"><span class="label">待处理操作</span><div class="value warning">${pendingCnt}</div></div>
+          </div>
+          <div class="a-card">
+            <div class="a-toolbar">
+              <div style="min-width:190px">${ssHtml("ac-f-c", { placeholder: "签约主体（可搜索）" })}</div>
+              <input id="ac-f-e" placeholder="开户主体" />
+              <span class="tb-label">开户时间</span>
+              <input id="ac-f-from" type="date" />
+              <input id="ac-f-to" type="date" />
+              <select id="ac-f-op" style="min-width:96px"><option value="">余额</option><option value="gte">≥</option><option value="lte">≤</option></select>
+              <input id="ac-f-val" type="number" placeholder="金额" style="min-width:96px;max-width:110px" />
+            </div>
+            <p class="hint">余额数据每 4 小时自动更新一次</p>
+            <div class="a-table-wrap">
+              <table class="a-table">
+                <thead><tr>
+                  <th>账户名称</th><th>签约主体</th><th>开户主体</th><th class="money">余额 (USD)</th>
+                  <th>状态</th><th>开户时间</th><th>备注</th><th class="col-ops">操作</th>
+                </tr></thead>
+                <tbody id="ac-tbody"></tbody>
+              </table>
+            </div>
+            <div id="ac-pager"></div>
+          </div>`;
+
+        const filtered = () => {
+          const kw = ssText("ac-f-c").toLowerCase();
+          const e = ($("#ac-f-e")?.value || "").trim().toLowerCase();
+          const from = $("#ac-f-from")?.value || "";
+          const to = $("#ac-f-to")?.value || "";
+          const op = $("#ac-f-op")?.value || "";
+          const val = parseFloat($("#ac-f-val")?.value);
+          return all.filter((a) => {
+            if (kw && !a.contract.toLowerCase().includes(kw)) return false;
+            if (e && !a.entity.toLowerCase().includes(e)) return false;
+            if (from && a.opened < from) return false;
+            if (to && a.opened > to) return false;
+            if (op && !isNaN(val)) {
+              if (op === "gte" && a.balance < val) return false;
+              if (op === "lte" && a.balance > val) return false;
+            }
+            return true;
+          });
+        };
+        const clearFilters = () => {
+          const root = $("#ac-f-c");
+          root.dataset.value = "";
+          root.querySelector(".a-ss-input").value = "";
+          ["ac-f-e", "ac-f-from", "ac-f-to", "ac-f-op", "ac-f-val"].forEach((id) => ($("#" + id).value = ""));
+          pg = 1;
+          draw();
+        };
+
+        const noteCell = (a) => {
+          const n = (a.notes || []).length;
+          if (!n) return `<td class="note-cell"><span style="color:var(--a-text-3)">—</span></td>`;
+          const latest = a.notes[n - 1];
+          const items = a.notes
+            .map(
+              (t, i) => `<div class="note-item" data-i="${i}">
+                <span class="txt">${esc(t)}</span>
+                <button class="note-edit" data-acc="${a.id}" data-i="${i}" title="编辑备注">${icoPencil()}</button>
+              </div>`
+            )
+            .join("");
+          return `<td class="note-cell">
+            <div class="note-latest"><span class="txt">${esc(latest)}</span><span class="note-count">共${n}条</span></div>
+            <div class="note-pop"><div class="cap">历史备注 · hover 可编辑</div>${items}</div>
+          </td>`;
+        };
+
+        function draw() {
+          const p = paginate(filtered(), pg);
+          pg = p.page;
+          $("#ac-tbody").innerHTML = p.rows.length
+            ? p.rows
+                .map(
+                  (a) => `<tr data-id="${a.id}">
+              <td>${a.name}<div class="sub">${a.aid} · ${a.media}</div></td>
+              <td>${a.contract}</td><td>${a.entity}</td>
+              <td class="money">$${fmtMoney(a.balance)}</td>
+              <td>${badge(a.status)}</td>
+              <td>${a.opened}</td>
+              ${noteCell(a)}
+              <td class="col-ops">${
+                a.pending
+                  ? `<span class="pending-mark">${a.pending}</span>`
+                  : `<div class="ops">
+                      <button class="a-link" data-act="recharge" data-id="${a.id}">充值</button>
+                      <button class="a-link" data-act="reduce" data-id="${a.id}">减款</button>
+                      <button class="a-link danger" data-act="clear" data-id="${a.id}">清零</button>
+                      <button class="a-link" data-act="bc" data-id="${a.id}">绑定BC</button>
+                      <button class="a-link" data-act="note" data-id="${a.id}">备注</button>
+                    </div>`
+              }</td>
+            </tr>`
+                )
+                .join("")
+            : emptyRow(8);
+          $("#ac-pager").innerHTML = pagerHtml(p);
+          $$("#ac-tbody [data-act]").forEach((b) => b.addEventListener("click", () => accountAct(b.dataset.act, b.dataset.id, draw)));
+          $("#ac-tbody [data-clearf]")?.addEventListener("click", clearFilters);
+          $$("#ac-tbody .note-edit").forEach((btn) =>
+            btn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              const acc = D.accounts.find((x) => x.id === btn.dataset.acc);
+              const i = Number(btn.dataset.i);
+              const item = btn.closest(".note-item");
+              item.innerHTML = `<input value="${esc(acc.notes[i])}" /><button class="a-link" data-save>保存</button>`;
+              const inputEl = item.querySelector("input");
+              inputEl.focus();
+              const save = () => {
+                const v = inputEl.value.trim();
+                if (!v) return toast("备注不能为空，请输入内容后保存", "err");
+                acc.notes[i] = v;
+                D.log(`编辑备注：${acc.name}（${v}）`);
+                toast("备注已更新");
+                draw();
+              };
+              item.querySelector("[data-save]").addEventListener("click", save);
+              inputEl.addEventListener("keydown", (ev) => {
+                if (ev.key === "Enter") save();
+              });
+            })
+          );
+          consumeFlash("accounts", "#ac-tbody");
+        }
+
+        ssBind("ac-f-c", [...new Set(all.map((a) => a.contract))], () => {
+          pg = 1;
+          draw();
+        });
+        $("#ac-f-c .a-ss-input").addEventListener("input", () => {
+          pg = 1;
+          draw();
+        });
+        ["ac-f-e", "ac-f-from", "ac-f-to", "ac-f-op", "ac-f-val"].forEach((id) => {
+          $("#" + id)?.addEventListener("input", () => {
+            pg = 1;
+            draw();
+          });
+        });
+        $("#ac-pager").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-pg]");
+          if (!b || b.disabled) return;
+          pg = Number(b.dataset.pg);
+          draw();
+        });
+        draw();
+      }
+
+      /* 账户操作 → 产生资金需求（联动 3.1.6.3） */
+      function accountAct(act, id, redraw) {
+        const a = D.accounts.find((x) => x.id === id);
+        if (!a) return;
+        const accRef = `${a.name} / ${a.aid.slice(0, 4)}…${a.aid.slice(-3)}`;
+        const pushDemand = (kind, amount, detail, bcList) => {
+          a.pending = `${kind}待确认`;
+          D.demands.unshift({
+            id: uid("d"), from: operator(), type: "资金需求", contract: a.contract,
+            account: accRef, accountId: a.id, kind, amount, bcList,
+            detail, time: fmtDateTime(), status: "待确认", platform: a.platform,
+          });
+          D.log(`提交资金需求：${detail}`);
+          D.save && D.save();
+        };
+
+        if (act === "recharge" || act === "reduce") {
+          const label = act === "recharge" ? "充值" : "减款";
+          openModal(`
+            <div class="a-modal modal-sm">
+              <div class="a-modal-hd"><span>${label} · ${a.name}</span>${xBtn()}</div>
+              <div class="a-modal-bd">
+                <div class="a-form-grid">
+                  <div class="a-field"><label>${label}金额 (USD)<span class="req">*</span></label>
+                    <input id="amt" type="number" min="0.01" step="0.01" placeholder="0.00" />
+                    <div class="f-hint">当前余额 $${fmtMoney(a.balance)} · 提交后需媒介在需求管理确认</div>
+                  </div>
+                </div>
+              </div>
+              <div class="a-modal-ft">
+                <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+                <button class="a-btn a-btn-primary" id="amt-ok">提交${label}需求</button>
+              </div>
+            </div>`);
+          $("#amt-ok").onclick = () => {
+            vClearAll();
+            const v = Number($("#amt").value);
+            if (!v || v <= 0) {
+              vErr("amt", "请输入大于 0 的金额");
+              return vFocusFirst();
+            }
+            pushDemand(label, v, `${label}：${a.name} $${fmtMoney(v)}`);
+            closeModal();
+            toast(`${label}需求已提交 · 待媒介确认`);
+            redraw();
+          };
+        } else if (act === "clear") {
+          confirmModal({
+            title: "清零账户余额",
+            html: `将申请清除 <strong>${a.name}</strong> 的余额 $${fmtMoney(a.balance)}。提交后需媒介在需求管理中确认，确认后余额清零。`,
+            okText: "提交清零需求",
+            danger: true,
+            onOk: () => {
+              pushDemand("清零", 0, `清零：${a.name}`);
+              toast("清零需求已提交 · 待媒介确认");
+              redraw();
+            },
+          });
+        } else if (act === "bc") {
+          openModal(`
+            <div class="a-modal modal-sm">
+              <div class="a-modal-hd"><span>绑定 BC · ${a.name}</span>${xBtn()}</div>
+              <div class="a-modal-bd">
+                <div class="a-form-grid">
+                  <div class="a-field"><label>选择 BC（可多选）<span class="req">*</span></label>
+                    ${msHtml("bc-ms", "选择要绑定的 BC")}
+                    <div class="f-hint">提交后生成「绑定BC待确认」，由媒介在需求管理确认</div>
+                  </div>
+                </div>
+              </div>
+              <div class="a-modal-ft">
+                <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+                <button class="a-btn a-btn-primary" id="bc-ok">提交绑定需求</button>
+              </div>
+            </div>`);
+          const opts = a.media === "Kwai" ? D.bcs.KWAI : D.bcs[a.platform];
+          msBind("bc-ms", opts, (a.bc || []).filter((v) => opts.includes(v)), () => {});
+          $("#bc-ok").onclick = () => {
+            vClearAll();
+            const list = msValues("bc-ms");
+            if (!list.length) {
+              vErrEl($("#bc-ms"), "请至少选择一个 BC");
+              return vFocusFirst();
+            }
+            pushDemand("绑定BC", 0, `绑定BC：${a.name} → ${list.join("、")}`, list);
+            closeModal();
+            toast("绑定BC需求已提交 · 待媒介确认");
+            redraw();
+          };
+        } else if (act === "note") {
+          const history = (a.notes || []).length
+            ? `<div class="f-hint" style="margin-top:10px">历史备注：${a.notes.map((t) => esc(t)).join("；")}</div>`
+            : "";
+          openModal(`
+            <div class="a-modal modal-sm">
+              <div class="a-modal-hd"><span>新增备注 · ${a.name}</span>${xBtn()}</div>
+              <div class="a-modal-bd">
+                <div class="a-form-grid">
+                  <div class="a-field"><label>备注内容<span class="req">*</span></label>
+                    <textarea id="nt" placeholder="每次新增都会追加一条备注记录"></textarea>${history}
+                  </div>
+                </div>
+              </div>
+              <div class="a-modal-ft">
+                <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+                <button class="a-btn a-btn-primary" id="nt-ok">添加备注</button>
+              </div>
+            </div>`);
+          $("#nt-ok").onclick = () => {
+            vClearAll();
+            const t = $("#nt").value.trim();
+            if (!t) {
+              vErr("nt", "请输入备注内容");
+              return vFocusFirst();
+            }
+            a.notes = a.notes || [];
+            a.notes.push(t);
+            D.log(`新增备注：${a.name}（${t}）`);
+            D.save && D.save();
+            closeModal();
+            toast("备注已添加");
+            redraw();
+          };
+        }
+      }
+
+      /* ============ 3.1.6.3 需求管理 ============ */
+      function pageDemands() {
+        const all = filterPlat(D.demands);
+        const pendingCount = all.filter((d) => d.status === "待确认").length;
+        const openCount = all.filter((d) => d.type === "开户需求").length;
+        const fundCount = all.filter((d) => d.type === "资金需求").length;
+        let pg = 1;
+
+        $("#page").innerHTML = `
+          <div class="a-metrics">
+            <div class="a-metric"><span class="label">待确认需求</span><div class="value warning">${pendingCount}</div></div>
+            <div class="a-metric"><span class="label">开户需求</span><div class="value">${openCount}</div></div>
+            <div class="a-metric"><span class="label">资金需求</span><div class="value">${fundCount}</div></div>
+          </div>
+          <div class="a-card">
+            <div class="a-toolbar">
+              <select id="df-type"><option value="">需求类型</option><option>开户需求</option><option>资金需求</option></select>
+              <div style="min-width:190px">${ssHtml("df-c", { placeholder: "关联签约主体（可搜索）" })}</div>
+              <select id="df-st"><option value="">状态</option><option>待确认</option><option>已确认</option><option>已取消</option></select>
+              <span class="tb-label">提交时间</span>
+              <input id="df-from" type="date" />
+              <input id="df-to" type="date" />
+              <div class="spacer"></div>
+              <button class="a-btn a-btn-primary" id="dm-batch">批量确认</button>
+            </div>
+            <div class="a-table-wrap">
+              <table class="a-table">
+                <thead><tr>
+                  <th class="col-check"><input type="checkbox" id="dm-all" title="全选待确认" /></th>
+                  <th>发起人</th><th>需求类型</th><th>关联签约主体</th><th>关联账户</th>
+                  <th>需求详情</th><th>提交时间</th><th>状态</th><th class="col-ops">操作</th>
+                </tr></thead>
+                <tbody id="dm-tbody"></tbody>
+              </table>
+            </div>
+            <div id="dm-pager"></div>
+          </div>`;
+
+        const filtered = () => {
+          const t = $("#df-type")?.value || "";
+          const kw = ssText("df-c").toLowerCase();
+          const st = $("#df-st")?.value || "";
+          const from = $("#df-from")?.value || "";
+          const to = $("#df-to")?.value || "";
+          return all.filter((d) => {
+            if (t && d.type !== t) return false;
+            if (kw && !d.contract.toLowerCase().includes(kw)) return false;
+            if (st && d.status !== st) return false;
+            if (from && d.time < from) return false;
+            if (to && d.time > to + " 23:59:59") return false;
+            return true;
+          });
+        };
+        const clearFilters = () => {
+          const root = $("#df-c");
+          root.dataset.value = "";
+          root.querySelector(".a-ss-input").value = "";
+          ["df-type", "df-st", "df-from", "df-to"].forEach((id) => ($("#" + id).value = ""));
+          pg = 1;
+          draw();
+        };
+
+        function afterConfirm(res, ids) {
+          toast(res);
+          draw();
+          flashRows("#dm-tbody", ids);
+        }
+
+        function draw() {
+          const p = paginate(filtered(), pg);
+          pg = p.page;
+          $("#dm-tbody").innerHTML = p.rows.length
+            ? p.rows
+                .map(
+                  (d) => `<tr data-id="${d.id}">
+              <td class="col-check"><input type="checkbox" class="dm-cb" data-id="${d.id}" ${d.status !== "待确认" ? "disabled" : ""} /></td>
+              <td>${d.from}</td><td>${d.type}</td><td>${d.contract}</td>
+              <td>${
+                d.account && d.account !== "—"
+                  ? `${d.account.split(" / ")[0]}${d.account.includes(" / ") ? `<div class="sub">${d.account.split(" / ")[1]}</div>` : ""}`
+                  : "—"
+              }</td><td>${d.detail}</td>
+              <td>${d.time}</td><td>${badge(d.status)}</td>
+              <td class="col-ops">${
+                d.status === "待确认"
+                  ? `<div class="ops">
+                      <button class="a-link" data-ok="${d.id}">确认</button>
+                      <button class="a-link danger" data-no="${d.id}">驳回</button>
+                    </div>`
+                  : "—"
+              }</td>
+            </tr>`
+                )
+                .join("")
+            : emptyRow(9);
+          $("#dm-pager").innerHTML = pagerHtml(p);
+          $("#dm-tbody [data-clearf]")?.addEventListener("click", clearFilters);
+
+          $$("#dm-tbody [data-ok]").forEach((b) =>
+            b.addEventListener("click", () => {
+              const d = D.demands.find((x) => x.id === b.dataset.ok);
+              confirmModal({
+                title: "确认需求",
+                html: `确认后将完成该需求，是否继续？<br /><span style="color:var(--a-text-3)">${d.detail}</span>`,
+                okText: "确认",
+                onOk: () => {
+                  const res = D.confirmDemand(d.id, operator());
+                  if (res) afterConfirm(res.msg, [d.id]);
+                },
+              });
+            })
+          );
+          $$("#dm-tbody [data-no]").forEach((b) =>
+            b.addEventListener("click", () => {
+              const d = D.demands.find((x) => x.id === b.dataset.no);
+              openModal(`
+                <div class="a-modal modal-sm">
+                  <div class="a-modal-hd"><span>驳回需求</span>${xBtn()}</div>
+                  <div class="a-modal-bd">
+                    <p class="hint" style="margin-bottom:10px">${d.detail}</p>
+                    <div class="a-form-grid">
+                      <div class="a-field"><label>驳回原因<span class="req">*</span></label>
+                        <textarea id="rj" placeholder="填写原因，发起人可在日志中追溯"></textarea></div>
+                    </div>
+                  </div>
+                  <div class="a-modal-ft">
+                    <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+                    <button class="a-btn a-btn-danger" id="rj-ok">驳回</button>
+                  </div>
+                </div>`);
+              $("#rj-ok").onclick = () => {
+                vClearAll();
+                const reason = $("#rj").value.trim();
+                if (!reason) {
+                  vErr("rj", "请填写驳回原因");
+                  return vFocusFirst();
+                }
+                const res = D.rejectDemand(d.id, reason, operator());
+                closeModal();
+                if (res) afterConfirm(res.msg, [d.id]);
+              };
+            })
+          );
+
+          const allCb = $("#dm-all");
+          if (allCb) {
+            allCb.checked = false;
+            allCb.onchange = () => {
+              $$("#dm-tbody .dm-cb:not(:disabled)").forEach((cb) => (cb.checked = allCb.checked));
+            };
+          }
+        }
+
+        ssBind("df-c", [...new Set(all.map((d) => d.contract))], () => {
+          pg = 1;
+          draw();
+        });
+        $("#df-c .a-ss-input").addEventListener("input", () => {
+          pg = 1;
+          draw();
+        });
+        ["df-type", "df-st", "df-from", "df-to"].forEach((id) => {
+          $("#" + id)?.addEventListener("input", () => {
+            pg = 1;
+            draw();
+          });
+        });
+        $("#dm-pager").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-pg]");
+          if (!b || b.disabled) return;
+          pg = Number(b.dataset.pg);
+          draw();
+        });
+        $("#dm-batch").addEventListener("click", () => {
+          const ids = $$("#dm-tbody .dm-cb:checked").map((cb) => cb.dataset.id);
+          if (!ids.length) return toast("请先勾选待确认的需求", "err");
+          confirmModal({
+            title: "批量确认",
+            html: `将批量确认 ${ids.length} 条需求并触发上游状态流转，是否继续？`,
+            okText: `确认 ${ids.length} 条`,
+            onOk: () => {
+              ids.forEach((id) => D.confirmDemand(id, operator()));
+              toast(`已批量确认 ${ids.length} 条需求 · 上游状态已联动`);
+              draw();
+              flashRows("#dm-tbody", ids);
+            },
+          });
+        });
+        draw();
+      }
+
+      /* ============ 3.1.5 财务管理 ============ */
+      function pageFinance() {
+        const all = filterPlat(D.slips);
+        const pending = all.filter((s) => s.status === "待确认");
+        const sum = pending.reduce((a, b) => a + b.amount, 0);
+        const confirmed = all.filter((s) => s.status === "已确认").length;
+        let pg = 1;
+
+        $("#page").innerHTML = `
+          <div class="a-metrics">
+            <div class="a-metric"><span class="label">待确认水单金额 (USD)</span><div class="value">$${fmtMoney(sum)}</div></div>
+            <div class="a-metric"><span class="label">待确认水单笔数</span><div class="value warning">${pending.length}</div></div>
+            <div class="a-metric"><span class="label">已确认笔数</span><div class="value success">${confirmed}</div></div>
+          </div>
+          <div class="a-card">
+            <div class="a-toolbar">
+              <input id="fn-id" placeholder="水单编号" style="min-width:160px" />
+              <div style="min-width:200px">${ssHtml("fn-c", { placeholder: "签约主体名称（可搜索）" })}</div>
+              <select id="fn-st"><option value="">状态</option><option>待确认</option><option>已确认</option><option>已驳回</option></select>
+            </div>
+            <div class="a-table-wrap">
+              <table class="a-table">
+                <thead><tr>
+                  <th>水单编号</th><th>签约主体名称</th><th class="money">金额 (USD)</th>
+                  <th>提交时间</th><th>状态</th><th class="col-ops">操作</th>
+                </tr></thead>
+                <tbody id="fn-tbody"></tbody>
+              </table>
+            </div>
+            <div id="fn-pager"></div>
+          </div>`;
+
+        const filtered = () => {
+          const id = ($("#fn-id")?.value || "").trim().toLowerCase();
+          const kw = ssText("fn-c").toLowerCase();
+          const st = $("#fn-st")?.value || "";
+          return all.filter((s) => {
+            if (id && !s.id.toLowerCase().includes(id)) return false;
+            if (kw && !s.contract.toLowerCase().includes(kw)) return false;
+            if (st && s.status !== st) return false;
+            return true;
+          });
+        };
+        const clearFilters = () => {
+          $("#fn-id").value = "";
+          $("#fn-st").value = "";
+          const root = $("#fn-c");
+          root.dataset.value = "";
+          root.querySelector(".a-ss-input").value = "";
+          pg = 1;
+          draw();
+        };
+
+        function draw() {
+          const p = paginate(filtered(), pg);
+          pg = p.page;
+          $("#fn-tbody").innerHTML = p.rows.length
+            ? p.rows
+                .map(
+                  (s) => `<tr data-id="${s.id}">
+              <td class="num">${s.id}</td><td>${s.contract}</td>
+              <td class="money">$${fmtMoney(s.amount)}</td>
+              <td>${s.time}</td><td>${badge(s.status)}</td>
+              <td class="col-ops"><div class="ops">
+                <button class="a-link" data-view="${s.id}">查看水单</button>
+                ${
+                  s.status === "待确认"
+                    ? `<button class="a-link" data-cfm="${s.id}">确认到账</button>
+                       <button class="a-link danger" data-rej="${s.id}">驳回申请</button>`
+                    : ""
+                }
+              </div></td>
+            </tr>`
+                )
+                .join("")
+            : emptyRow(6);
+          $("#fn-pager").innerHTML = pagerHtml(p);
+          $("#fn-tbody [data-clearf]")?.addEventListener("click", clearFilters);
+
+          $$("#fn-tbody [data-view]").forEach((b) =>
+            b.addEventListener("click", () => {
+              const s = D.slips.find((x) => x.id === b.dataset.view);
+              openModal(`
+                <div class="a-modal modal-md">
+                  <div class="a-modal-hd"><span>水单预览 · ${s.id}</span>${xBtn()}</div>
+                  <div class="a-modal-bd">
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 20px;font-size:13px;margin-bottom:14px">
+                      <div style="color:var(--a-text-2)">签约主体：<span style="color:var(--a-text)">${s.contract}</span></div>
+                      <div style="color:var(--a-text-2)">状态：${badge(s.status)}</div>
+                      <div style="color:var(--a-text-2)">金额：<span class="money" style="color:var(--a-text)">$${fmtMoney(s.amount)}</span></div>
+                      <div style="color:var(--a-text-2)">提交时间：${s.time}</div>
+                    </div>
+                    <p class="hint" style="margin-bottom:8px">bank_slip_${s.id}.pdf · 客户上传附件</p>
+                    <div style="border:1px solid var(--a-border-light);border-radius:8px;background:#fff;padding:24px 28px;box-shadow:var(--a-sh-card);font-size:12px;color:var(--a-text-2);line-height:2">
+                      <div style="font-size:15px;font-weight:600;color:var(--a-text);margin-bottom:8px">银行电汇回单</div>
+                      收款账户：6222 **** **** 1234（醍醐媒介）<br />
+                      汇款主体：${s.contract}<br />
+                      交易日期：${s.time}<br />
+                      交易金额：<span class="money" style="color:var(--a-text)">$${fmtMoney(s.amount)}</span>
+                    </div>
+                  </div>
+                  <div class="a-modal-ft"><button class="a-btn a-btn-primary" onclick="closeModal()">关闭</button></div>
+                </div>`);
+            })
+          );
+          $$("#fn-tbody [data-cfm]").forEach((b) =>
+            b.addEventListener("click", () => {
+              const s = D.slips.find((x) => x.id === b.dataset.cfm);
+              confirmModal({
+                title: "确认到账",
+                html: `确认 <strong>${s.contract}</strong> 的水单 ${s.id}（$${fmtMoney(s.amount)}）已到账？<br /><span style="color:var(--a-text-3)">确认后门户端充值历史将更新为「充值成功」</span>`,
+                okText: "确认到账",
+                onOk: () => {
+                  s.status = "已确认";
+                  D.log(`确认水单 ${s.id}`, operator());
+                  D.save && D.save();
+                  toast(`已确认到账 · ${s.id} 门户状态已更新为「充值成功」`);
+                  draw();
+                  flashRows("#fn-tbody", [s.id]);
+                },
+              });
+            })
+          );
+          $$("#fn-tbody [data-rej]").forEach((b) =>
+            b.addEventListener("click", () => {
+              const s = D.slips.find((x) => x.id === b.dataset.rej);
+              openModal(`
+                <div class="a-modal modal-sm">
+                  <div class="a-modal-hd"><span>驳回申请 · ${s.id}</span>${xBtn()}</div>
+                  <div class="a-modal-bd">
+                    <div class="a-form-grid">
+                      <div class="a-field"><label>驳回原因<span class="req">*</span></label>
+                        <textarea id="fr" placeholder="如：凭证不清晰，请重新上传"></textarea></div>
+                    </div>
+                  </div>
+                  <div class="a-modal-ft">
+                    <button class="a-btn a-btn-outline" onclick="closeModal()">取消</button>
+                    <button class="a-btn a-btn-danger" id="fr-ok">驳回</button>
+                  </div>
+                </div>`);
+              $("#fr-ok").onclick = () => {
+                vClearAll();
+                const reason = $("#fr").value.trim();
+                if (!reason) {
+                  vErr("fr", "请填写驳回原因");
+                  return vFocusFirst();
+                }
+                s.status = "已驳回";
+                D.log(`驳回水单 ${s.id}（${reason}）`, operator());
+                D.save && D.save();
+                closeModal();
+                toast(`已驳回 · ${s.id} 门户状态已更新为「驳回」`);
+                draw();
+                flashRows("#fn-tbody", [s.id]);
+              };
+            })
+          );
+        }
+
+        ssBind("fn-c", [...new Set(all.map((s) => s.contract))], () => {
+          pg = 1;
+          draw();
+        });
+        $("#fn-c .a-ss-input").addEventListener("input", () => {
+          pg = 1;
+          draw();
+        });
+        ["fn-id", "fn-st"].forEach((id) => {
+          $("#" + id)?.addEventListener("input", () => {
+            pg = 1;
+            draw();
+          });
+        });
+        $("#fn-pager").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-pg]");
+          if (!b || b.disabled) return;
+          pg = Number(b.dataset.pg);
+          draw();
+        });
+        draw();
+      }
+
+      /* ============ 3.1.3 权限管理（角色 + 成员模块形态） ============ */
+      const ROLE_NOTES = {
+        admin: "拥有系统所有模块访问权限，可浏览所有数据并进行所有操作；可同时拥有其他平台角色。",
+        media_a: "全模块访问权限，出海（A）业务角色 · 成员同步自飞书商务部-出海媒介。",
+        sales_a: "全模块访问权限，出海（A）业务角色 · 成员同步自飞书商务部-出海销售。",
+        media_b: "全模块访问权限，本土（B）业务角色 · 成员同步自飞书商务部-本土媒介。",
+        sales_b: "全模块访问权限，本土（B）业务角色 · 成员同步自飞书商务部-本土销售。",
+        ops_a: "全模块访问权限（媒体需求-需求管理除外），出海（A）业务角色 · 成员同步自飞书 A 类投放运营。",
+        ops_b: "全模块访问权限（媒体需求-需求管理除外），本土（B）业务角色 · 成员同步自飞书 B 类投放运营。",
+        finance: "可访问客户签约信息与财务管理模块，可访问全业务类型数据 · 成员同步自飞书财务部。",
+        ae: "全模块访问权限（媒体需求-需求管理除外），可访问全业务类型数据 · 成员同步自飞书项目管理部。",
+      };
+      const ROLE_MEMBERS = {
+        admin: [["周成", "F10021", "信息技术部"], ["林一", "F10088", "信息技术部"]],
+        media_a: [["李薇", "F20112", "商务部 · 出海媒介"], ["陈昊", "F20117", "商务部 · 出海媒介"]],
+        sales_a: [["张远", "F20031", "商务部 · 出海销售"]],
+        media_b: [["王凯", "F21092", "商务部 · 本土媒介"]],
+        sales_b: [["赵敏", "F21103", "商务部 · 本土销售"], ["刘洋", "F21104", "商务部 · 本土销售"]],
+        ops_a: [["宋佳", "F30011", "投放运营 A 组"], ["黄贺", "F30012", "投放运营 A 组"]],
+        ops_b: [["马婷", "F31008", "投放运营 B 组"]],
+        finance: [["何蕾", "F40001", "财务部"], ["高翔", "F40002", "财务部"]],
+        ae: [["许铮", "F50006", "项目管理部"]],
+      };
+
+      function pagePerms() {
+        let selected = D.role;
+
+        $("#page").innerHTML = `
+          <div class="perm-layout">
+            <div class="a-card perm-roles">
+              <div class="cap">平台角色 · ${Object.keys(D.roles).length} 个</div>
+              <div id="perm-role-list"></div>
+            </div>
+            <div class="a-card" id="perm-detail"></div>
+          </div>`;
+
+        const drawList = () => {
+          $("#perm-role-list").innerHTML = Object.entries(D.roles)
+            .map(([k, r]) => {
+              const cnt = (ROLE_MEMBERS[k] || []).length;
+              return `<button class="perm-role ${selected === k ? "active" : ""}" data-k="${k}">
+                <span>${r.label}${k === D.role ? ` <span class="me">当前身份</span>` : ""}</span>
+                <span class="cnt">${cnt} 人</span>
+              </button>`;
+            })
+            .join("");
+          $$("#perm-role-list .perm-role").forEach((b) =>
+            b.addEventListener("click", () => {
+              selected = b.dataset.k;
+              drawList();
+              drawDetail();
+            })
+          );
+        };
+
+        const drawDetail = () => {
+          const r = D.roles[selected];
+          const plat = r.platform;
+          const badgeHtml =
+            plat === "ALL"
+              ? `<span class="plat-badge a">全业务类型</span>`
+              : `<span class="plat-badge ${plat === "B" ? "b" : "a"}">${platName(plat)}</span>`;
+          const okIco = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+          const scope = NAV.map((n) => {
+            const on = r.nav.includes(n.id);
+            return `<span class="mod ${on ? "" : "off"}">${on ? okIco : ""}${n.label}</span>`;
+          }).join("");
+          const members = (ROLE_MEMBERS[selected] || [])
+            .map(
+              (m) => `<tr><td>${m[0]}</td><td class="num">${m[1]}</td><td>${m[2]}</td><td>${badge("活跃")}</td></tr>`
+            )
+            .join("");
+          $("#perm-detail").innerHTML = `
+            <div class="perm-detail-hd"><h3>${r.label}</h3>${badgeHtml}</div>
+            <p class="perm-note">${ROLE_NOTES[selected] || ""}</p>
+            <div class="sec-title">权限范围</div>
+            <div class="perm-scope">${scope}</div>
+            <div class="sec-title">成员列表</div>
+            <div class="perm-sync">
+              <span class="cap">成员自动同步自飞书组织架构 · 上次同步 2026-07-15 08:00</span>
+              <button class="a-btn a-btn-outline a-btn-sm" id="perm-sync-btn">立即同步</button>
+            </div>
+            <div class="a-table-wrap">
+              <table class="a-table">
+                <thead><tr><th>姓名</th><th>飞书工号</th><th>部门</th><th>状态</th></tr></thead>
+                <tbody>${members || `<tr><td colspan="4" style="color:var(--a-text-3)">暂无成员</td></tr>`}</tbody>
+              </table>
+            </div>
+            <p class="hint" style="margin-top:10px">切换顶栏「身份」可实时体验各角色的导航与数据范围</p>`;
+          $("#perm-sync-btn")?.addEventListener("click", () => toast("已与飞书组织架构同步 · 成员列表已是最新"));
+        };
+
+        drawList();
+        drawDetail();
+      }
+
+      /* ============ 3.1.7 操作日志 ============ */
+      function pageLogs() {
+        const all = D.logs || [];
+        let pg = 1;
+        $("#page").innerHTML = `
+          <div class="a-metrics">
+            <div class="a-metric"><span class="label">日志总数</span><div class="value">${all.length}</div></div>
+            <div class="a-metric"><span class="label">今日新增</span><div class="value">${all.filter((l) => l.time.startsWith(fmtDateTime().slice(0, 10))).length}</div></div>
+          </div>
+          <div class="a-card">
+            <div class="a-toolbar">
+              <input id="lg-date" type="date" title="操作时间" />
+              <input id="lg-act" placeholder="操作关键词" style="min-width:180px" />
+              <input id="lg-user" placeholder="操作人" />
+            </div>
+            <div class="a-table-wrap">
+              <table class="a-table">
+                <thead><tr><th style="width:180px">操作时间</th><th>操作</th><th style="width:160px">操作人</th></tr></thead>
+                <tbody id="lg-tbody"></tbody>
+              </table>
+            </div>
+            <div id="lg-pager"></div>
+          </div>`;
+
+        const filtered = () => {
+          const date = $("#lg-date")?.value || "";
+          const act = ($("#lg-act")?.value || "").trim().toLowerCase();
+          const user = ($("#lg-user")?.value || "").trim().toLowerCase();
+          return all.filter((l) => {
+            if (date && !l.time.startsWith(date)) return false;
+            if (act && !l.action.toLowerCase().includes(act)) return false;
+            if (user && !l.user.toLowerCase().includes(user)) return false;
+            return true;
+          });
+        };
+        const clearFilters = () => {
+          ["lg-date", "lg-act", "lg-user"].forEach((id) => ($("#" + id).value = ""));
+          pg = 1;
+          draw();
+        };
+        function draw() {
+          const p = paginate(filtered(), pg);
+          pg = p.page;
+          $("#lg-tbody").innerHTML = p.rows.length
+            ? p.rows.map((l) => `<tr><td class="num">${l.time}</td><td>${l.action}</td><td>${l.user}</td></tr>`).join("")
+            : emptyRow(3);
+          $("#lg-pager").innerHTML = pagerHtml(p);
+          $("#lg-tbody [data-clearf]")?.addEventListener("click", clearFilters);
+        }
+        ["lg-date", "lg-act", "lg-user"].forEach((id) => {
+          $("#" + id)?.addEventListener("input", () => {
+            pg = 1;
+            draw();
+          });
+        });
+        $("#lg-pager").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-pg]");
+          if (!b || b.disabled) return;
+          pg = Number(b.dataset.pg);
+          draw();
+        });
+        draw();
+      }
+
+      window.addEventListener("hashchange", render);
+      if (!location.hash) location.hash = authed ? "#/contracts" : "#/login";
+      render();
+    </script>
+  </body>
+</html>

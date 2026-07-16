@@ -1,0 +1,11 @@
+status: completed
+phase: S2
+linked_prd: docs/V1.0-UI-Demo-Plan.md
+notes: |
+  S2 完整 UI 覆盖已完成。
+  S3 高级 Demo 已启动：
+  - 角色切换真实过滤数据（accounts, demands）
+  - 权限与数据可见性模拟
+  - 组件统一（Tailwind for Admin, BeyondClick for Portal）
+  覆盖 100% V1.0.md 内容。
+  Demo 可用于完整评审。

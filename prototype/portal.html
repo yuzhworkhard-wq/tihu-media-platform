@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>醍醐媒介 · 客户门户</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./css/shared.css" />
+    <link rel="stylesheet" href="./css/portal.css" />
+  </head>
+  <body class="portal">
+    <div id="app"></div>
+    <script src="./js/data.js"></script>
+    <script src="./js/utils.js"></script>
+    <script>
+      const D = window.TIHU;
+      let authed = sessionStorage.getItem("tihu_portal") === "1";
+      let user = {
+        contract:
+          sessionStorage.getItem("tihu_portal_contract") ||
+          sessionStorage.getItem("tihu_invite_contract") ||
+          "星河互娱科技有限公司",
+        email: sessionStorage.getItem("tihu_portal_email") || "ops@xinghe.com",
+      };
+
+      // 当前签约主体对象（平台归属 / BC 资源由此推导）
+      const contractObj = () => D.contracts.find((c) => c.name === user.contract);
+      const userPlatform = () => (contractObj() ? contractObj().platform : "A");
+
+      function render() {
+        const r = route();
+        if (!authed && !["login", "register", "forgot"].includes(r)) {
+          location.hash = "#/login";
+          return;
+        }
+        if (authed && ["login", "register", "forgot", ""].includes(r)) {
+          location.hash = "#/accounts";
+          return;
+        }
+        const app = $("#app");
+        if (!authed) {
+          if (r === "register") app.innerHTML = viewRegister();
+          else if (r === "forgot") app.innerHTML = viewForgot();
+          else app.innerHTML = viewLogin();
+          bindAuth();
+          return;
+        }
+        app.innerHTML = shell(r);
+        mount(r);
+        bindShell();
+      }
+
+      function authLayout(inner) {
+        return `
+        <div class="auth-shell">
+          <div class="auth-visual">
+            <div class="auth-brand">醍醐媒介 <small>客户门户 · Client Portal</small></div>
+            <div class="auth-quote">
+              <h2>账户、开户与充值，一站协同</h2>
+              <p>减少邮件与即时通讯往返，实时查看广告账户状态，自助提交水单充值。</p>
+            </div>
+          </div>
+          <div class="auth-panel">${inner}</div>
+        </div>`;
+      }
+
+      function viewLogin() {
+        return authLayout(`
+          <div class="auth-card">
+            <h1>欢迎回来</h1>
+            <p class="sub">使用注册邮箱登录客户门户</p>
+            <div class="field"><label>登录邮箱</label>
+              <input id="l-email" type="email" value="${user.email}" placeholder="name@company.com" /></div>
+            <div class="field"><label>密码</label>
+              <input id="l-pass" type="password" value="demo1234" /></div>
+            <button class="btn btn-primary btn-block" id="l-go" style="margin-top:6px">登录</button>
+            <div class="link-row">
+              <a href="#/forgot">忘记密码</a>
+              <a href="#/register">邀请注册</a>
+            </div>
+            <p class="auth-foot">演示环境 · <a href="./admin.html">内部管理端</a> · <a href="./index.html">返回入口</a></p>
+          </div>`);
+      }
+
+      function viewRegister() {
+        const qs = location.hash.split("?")[1] || "";
+        const qc = new URLSearchParams(qs).get("c");
+        if (qc) sessionStorage.setItem("tihu_invite_contract", qc);
+        const c =
+          qc ||
+          sessionStorage.getItem("tihu_invite_contract") ||
+          user.contract ||
+          "星河互娱科技有限公司";
+        return authLayout(`
+          <div class="auth-card">
+            <h1>邀请注册</h1>
+            <p class="sub">通过内部邀请链接完成注册，账户将绑定签约主体</p>
+            <div class="field"><label>签约主体</label><input value="${c}" readonly /></div>
+            <div class="field"><label>登录邮箱<span class="req">*</span></label><input id="r-email" type="email" placeholder="name@company.com" /></div>
+            <div class="field"><label>密码<span class="req">*</span></label><input id="r-pass" type="password" /></div>
+            <div class="field"><label>再次输入密码<span class="req">*</span></label><input id="r-pass2" type="password" /></div>
+            <div class="field"><label>邮箱验证码<span class="req">*</span></label>
+              <div style="display:flex;gap:8px">
+                <input id="r-code" placeholder="6 位验证码" style="flex:1" />
+                <button class="btn btn-ghost btn-sm" id="r-send" type="button">获取验证码</button>
+              </div>
+            </div>
+            <button class="btn btn-primary btn-block" id="r-go" style="margin-top:8px">完成注册</button>
+            <div class="link-row"><a href="#/login">已有账户？去登录</a></div>
+          </div>`);
+      }
+
+      function viewForgot() {
+        return authLayout(`
+          <div class="auth-card">
+            <h1>重置密码</h1>
+            <p class="sub">我们将向注册邮箱发送临时密码，登录后请尽快修改</p>
+            <div class="field"><label>注册邮箱<span class="req">*</span></label>
+              <input id="f-email" type="email" placeholder="name@company.com" /></div>
+            <button class="btn btn-primary btn-block" id="f-go" style="margin-top:8px">发送临时密码</button>
+            <div class="link-row"><a href="#/login">返回登录</a></div>
+          </div>`);
+      }
+
+      function bindAuth() {
+        $("#l-go")?.addEventListener("click", () => {
+          const email = $("#l-email").value.trim();
+          const pass = $("#l-pass").value;
+          if (!email) return toast("请输入登录邮箱", "err");
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+            return toast("邮箱格式不正确，示例 name@company.com", "err");
+          const temp = sessionStorage.getItem("temp_pass");
+          if (temp && pass === temp) {
+            sessionStorage.removeItem("temp_pass");
+            toast("已使用临时密码登录，请尽快修改密码");
+          } else if (pass !== "demo1234") {
+            return toast("邮箱或密码不正确，请重试（初始密码 demo1234）", "err");
+          }
+          user.email = email;
+          sessionStorage.setItem("tihu_portal", "1");
+          sessionStorage.setItem("tihu_portal_email", user.email);
+          sessionStorage.setItem("tihu_portal_contract", user.contract);
+          authed = true;
+          toast("登录成功");
+          location.hash = "#/accounts";
+          render();
+        });
+        $("#r-send")?.addEventListener("click", () => {
+          const email = $("#r-email")?.value.trim();
+          if (!email) return toast("请先填写登录邮箱", "err");
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+            return toast("邮箱格式不正确，示例 name@company.com", "err");
+          toast("验证码已发送至邮箱，10 分钟内有效");
+        });
+        $("#r-go")?.addEventListener("click", () => {
+          const email = $("#r-email").value.trim();
+          const p1 = $("#r-pass").value;
+          const p2 = $("#r-pass2").value;
+          const code = $("#r-code").value.trim();
+          if (!email || !p1 || !p2 || !code) return toast("请填写全部必填项", "err");
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+            return toast("邮箱格式不正确，示例 name@company.com", "err");
+          if (!/^\d{6}$/.test(code)) return toast("验证码为 6 位数字，请检查后重试", "err");
+          if (p1 !== p2) return toast("两次输入的密码不一致", "err");
+          user.email = email;
+          user.contract =
+            sessionStorage.getItem("tihu_invite_contract") || user.contract;
+          sessionStorage.setItem("tihu_portal", "1");
+          sessionStorage.setItem("tihu_portal_email", email);
+          sessionStorage.setItem("tihu_portal_contract", user.contract);
+          authed = true;
+          D.log(`门户注册：${email}`, user.contract);
+          toast("注册成功 · 已绑定签约主体");
+          location.hash = "#/accounts";
+          render();
+        });
+        $("#f-go")?.addEventListener("click", () => {
+          const email = $("#f-email").value.trim();
+          if (!email) return toast("请输入注册邮箱", "err");
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+            return toast("邮箱格式不正确，示例 name@company.com", "err");
+          toast("临时密码已发送至注册邮箱");
+          sessionStorage.setItem("temp_pass", "demo1234");
+          setTimeout(() => {
+            location.hash = "#/login";
+            render();
+          }, 800);
+        });
+      }
+
+      function shell(active) {
+        const nav = [
+          { id: "accounts", label: "账户管理", icon: iconWallet() },
+          { id: "open-account", label: "开户申请", icon: iconPlus() },
+          { id: "recharge", label: "充值申请", icon: iconCard() },
+        ];
+        const titles = {
+          accounts: "欢迎使用醍醐媒介",
+          "open-account": "开户申请",
+          recharge: "充值申请",
+        };
+        const subs = {
+          accounts: `${user.contract} · 广告账户与余额查询`,
+          "open-account": "提交开户资料，媒介侧确认后生效",
+          recharge: "在线提交水单，财务确认后同步到账",
+        };
+        const shortName =
+          user.contract.length > 18 ? user.contract.slice(0, 16) + "…" : user.contract;
+        return `
+        <div class="p-app">
+          <aside class="p-sidebar">
+            <div class="p-logo">
+              <div class="p-logo-mark">醍</div>
+              <div class="p-logo-text">醍醐媒介<span>客户门户</span></div>
+            </div>
+            <div class="p-nav-cap">业务</div>
+            <nav class="p-nav">
+              ${nav
+                .map(
+                  (n) =>
+                    `<a href="#/${n.id}" class="${active === n.id ? "active" : ""}">${
+                      n.icon
+                    }<span>${n.label}</span></a>`
+                )
+                .join("")}
+            </nav>
+            <div class="p-side-foot">账户 · 开户 · 水单充值</div>
+          </aside>
+          <div class="p-main">
+            <div class="p-announce">
+              ${iconHorn()}
+              <span>公告：水单充值提交后将进入内部财务确认，请确保附件清晰可辨，并依据平台规范进行开户充值操作。</span>
+              <a href="#/recharge">详情 ›</a>
+            </div>
+            <div class="p-top">
+              <div class="p-top-copy">
+                <h1>${titles[active] || "客户门户"}</h1>
+                <p class="p-sub">${subs[active] || ""}</p>
+              </div>
+              <div class="p-top-actions">
+                <div class="p-entity" title="${user.contract}">
+                  <span class="dot">主</span>
+                  <span>${shortName}</span>
+                  <span class="chev">▾</span>
+                </div>
+                <button class="p-icon-btn" title="帮助" aria-label="帮助" type="button">${iconHelp()}</button>
+                <button class="p-icon-btn" title="通知" aria-label="通知" type="button">${iconBell()}</button>
+                <div class="p-avatar" title="${user.email} · 点击退出" id="p-logout" role="button" tabindex="0">${(
+          user.email || "U"
+        )[0].toUpperCase()}</div>
+              </div>
+            </div>
+            <div class="p-body" id="p-body">
+              <div class="p-content" id="page"></div>
+              <aside class="p-rail" id="rail"></aside>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function bindShell() {
+        const logout = () => {
+          sessionStorage.removeItem("tihu_portal");
+          authed = false;
+          location.hash = "#/login";
+          render();
+        };
+        $("#p-logout")?.addEventListener("click", logout);
+        $("#p-logout")?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") logout();
+        });
+      }
+
+      function mount(r) {
+        renderRail(r);
+        if (r === "open-account") pageOpen();
+        else if (r === "recharge") pageRecharge();
+        else pageAccounts();
+      }
+
+      function renderRail(r) {
+        const pendingList = D.portalHistory.filter((h) => h.status === "待充值");
+        const pendingAmt = pendingList.reduce((s, h) => s + (h.amount || 0), 0);
+        $("#rail").innerHTML = `
+          <div class="rail-card">
+            <div class="rail-hd"><h4>待确认充值</h4><a href="#/recharge">充值记录 ›</a></div>
+            <div class="quota-tile">
+              <div class="quota-cap"><span>财务处理中</span><span class="pill">${pendingList.length} 笔</span></div>
+              <div class="quota-num">$${fmtMoney(pendingAmt)}</div>
+              <a class="quota-btn" href="#/recharge">去充值</a>
+            </div>
+            <div class="quota-foot">提交后同步至内部财务确认</div>
+          </div>
+          <a class="rail-card rail-banner" href="#/recharge">
+            <div>
+              <h4>支付无忧</h4>
+              <p>在线提交水单<br>财务快速确认到账</p>
+              <span class="rail-btn">去充值</span>
+            </div>
+            <span class="art">${artCoins()}</span>
+          </a>
+          <a class="rail-card rail-feature" href="#/open-account">
+            <div>
+              <h4>一键开户协同</h4>
+              <p>提交开户资料<br>媒介侧确认后生效</p>
+              <span class="go">立即申请 →</span>
+            </div>
+            <span class="art">${artBars()}</span>
+          </a>
+          <div class="rail-card rail-quick">
+            <h4>常用功能</h4>
+            <div class="rail-quick-grid">
+              <a href="#/open-account"><span class="qi c1">${iconPlusSm()}</span>一键开户</a>
+              <a href="#/recharge"><span class="qi c2">${iconCardSm()}</span>账户充值</a>
+              <a href="#/accounts"><span class="qi c3">${iconWalletSm()}</span>账户查询</a>
+              <a href="./admin.html"><span class="qi c4">${iconLinkSm()}</span>管理端</a>
+            </div>
+          </div>`;
+      }
+
+      function pageAccounts() {
+        /* 账户管理：列表 + 媒体/开户主体/账户名/账户ID 筛选 */
+        const all = D.accounts.filter((a) => a.contract === user.contract);
+        const totalBal = all.reduce((s, a) => s + a.balance, 0);
+        const pendingList = D.portalHistory.filter((h) => h.status === "待充值");
+        const rowHtml = (list) =>
+          list.length
+            ? list
+                .map(
+                  (a) => `<tr>
+                  <td>${mediaChip(a.media)}</td>
+                  <td>${a.entity}</td>
+                  <td style="font-weight:500">${a.name}</td>
+                  <td class="money" style="color:#8f959e;font-size:12px;font-weight:400">${a.aid}</td>
+                  <td class="money">$${fmtMoney(a.balance)}</td>
+                  <td>${badge(a.status)}</td>
+                  <td style="color:#8f959e">${a.opened}</td>
+                  <td class="col-ops">
+                  <a class="row-act" href="#/recharge">去充值</a>
+                  <a class="row-act" style="margin-left:8px" href="#" onclick="showBalanceDetail('${a.id}');return false;">详情</a>
+                </td>
+                </tr>`
+                )
+                .join("")
+            : `<tr><td colspan="8" style="text-align:center;color:#8f959e;padding:36px">暂无匹配账户</td></tr>`;
+
+        $("#page").innerHTML = `
+          <div class="p-metrics">
+            <div class="p-metric">
+              <div class="label"><span class="dot"></span>广告账户 <span class="hint">ⓘ</span></div>
+              <div class="val">${all.length}</div>
+            </div>
+            <div class="p-metric">
+              <div class="label"><span class="dot" style="background:#3aa4ff"></span>总余额 (USD)</div>
+              <div class="val sm">$${fmtMoney(totalBal)}</div>
+            </div>
+            <div class="p-metric">
+              <div class="label"><span class="dot" style="background:#ff8800"></span>待处理充值</div>
+              <div class="val">${pendingList.length}</div>
+            </div>
+            <div class="p-metric ok">
+              <div class="label"><span class="dot" style="background:#00b578"></span>主体状态 <span class="hint">ⓘ</span></div>
+              <div class="val">良好</div>
+            </div>
+          </div>
+          <div class="p-card">
+            <div class="p-card-hd">
+              <h3>广告账户列表</h3>
+              <span class="meta">签约主体：${user.contract}</span>
+            </div>
+            <div class="p-toolbar">
+              <select id="f-media"><option value="">媒体</option><option>TikTok</option><option>Kwai</option></select>
+              <input id="f-entity" placeholder="开户主体" />
+              <input id="f-name" placeholder="账户名" />
+              <input id="f-id" placeholder="账户ID" />
+            </div>
+            <div class="p-table-wrap"><table class="p-table">
+              <thead><tr>
+                <th>媒体</th><th>开户主体</th><th>账户名</th><th>账户ID</th>
+                <th>账户余额</th><th>账户状态</th><th>开户时间</th><th class="col-ops">操作</th>
+              </tr></thead>
+              <tbody id="acc-tbody">${rowHtml(all)}</tbody>
+            </table></div>
+          </div>`;
+
+        const applyFilter = () => {
+          const media = $("#f-media")?.value || "";
+          const entity = ($("#f-entity")?.value || "").trim().toLowerCase();
+          const name = ($("#f-name")?.value || "").trim().toLowerCase();
+          const id = ($("#f-id")?.value || "").trim().toLowerCase();
+          const filtered = all.filter((a) => {
+            if (media && a.media !== media) return false;
+            if (entity && !a.entity.toLowerCase().includes(entity)) return false;
+            if (name && !a.name.toLowerCase().includes(name)) return false;
+            if (id && !String(a.aid).toLowerCase().includes(id)) return false;
+            return true;
+          });
+          const tb = $("#acc-tbody");
+          if (tb) tb.innerHTML = rowHtml(filtered);
+        };
+        ["f-media", "f-entity", "f-name", "f-id"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener(id === "f-media" ? "change" : "input", applyFilter);
+        });
+      }
+
+      function showBalanceDetail(aid) {
+        const a = D.accounts.find(x => x.id === aid);
+        if (!a) return;
+        openModal(`
+          <div class="modal" style="width:min(420px,100%)">
+            <div class="modal-hd">账户详情 · ${a.name}</div>
+            <div class="modal-bd">
+              <div style="display:grid;grid-template-columns:auto 1fr;gap:10px 16px;font-size:13px">
+                <span style="color:var(--p-text-3)">账户ID</span><span class="money">${a.aid}</span>
+                <span style="color:var(--p-text-3)">当前余额</span><span class="money">$${fmtMoney(a.balance)}</span>
+                <span style="color:var(--p-text-3)">账户状态</span><span>${badge(a.status)}</span>
+                <span style="color:var(--p-text-3)">开户主体</span><span>${a.entity}</span>
+                <span style="color:var(--p-text-3)">开户时间</span><span>${a.opened}</span>
+                <span style="color:var(--p-text-3)">媒体</span><span>${a.media}</span>
+              </div>
+              <p style="margin-top:14px;font-size:11px;color:var(--p-text-3)">余额数据每 4 小时自动更新一次</p>
+            </div>
+            <div class="modal-ft">
+              <button class="btn btn-ghost" onclick="closeModal()">关闭</button>
+              <button class="btn btn-primary" onclick="closeModal();location.hash='#/recharge'">去充值</button>
+            </div>
+          </div>
+        `);
+      }
+
+      function mediaChip(media) {
+        const isKwai = media === "Kwai";
+        return `<span class="media-chip"><span class="mk ${isKwai ? "kwai" : "tiktok"}">${
+          isKwai ? iconKwai() : iconTiktok()
+        }</span>${media}</span>`;
+      }
+
+      /* —— Portal 皮多选下拉 —— */
+      function pMsBind(id, opts, selected = []) {
+        const root = document.getElementById(id);
+        if (!root) return;
+        root._sel = selected.filter((v) => opts.includes(v));
+        const ctl = root.querySelector(".p-ms-ctl");
+        const list = root.querySelector(".p-ms-list");
+        const drawCtl = () => {
+          ctl.innerHTML = root._sel.length
+            ? root._sel.map((v) => `<span class="p-chip"><span>${v}</span><button type="button" data-x="${v}">✕</button></span>`).join("")
+            : `<span class="p-ms-ph">${root.dataset.ph}</span>`;
+        };
+        const drawList = () => {
+          list.innerHTML = opts
+            .map((o) => `<label class="p-ms-item"><input type="checkbox" data-v="${o}" ${root._sel.includes(o) ? "checked" : ""}/><span>${o}</span></label>`)
+            .join("");
+        };
+        drawCtl();
+        drawList();
+        ctl.addEventListener("click", (e) => {
+          const x = e.target.closest("[data-x]");
+          if (x) {
+            root._sel = root._sel.filter((v) => v !== x.dataset.x);
+            drawCtl();
+            drawList();
+            return;
+          }
+          const wasOpen = !list.classList.contains("hidden");
+          list.classList.toggle("hidden", wasOpen);
+          root.classList.toggle("open", !wasOpen);
+        });
+        list.addEventListener("change", (e) => {
+          const cb = e.target.closest("input[type=checkbox]");
+          if (!cb) return;
+          if (cb.checked) {
+            if (!root._sel.includes(cb.dataset.v)) root._sel.push(cb.dataset.v);
+          } else {
+            root._sel = root._sel.filter((v) => v !== cb.dataset.v);
+          }
+          drawCtl();
+        });
+        document.addEventListener("click", (e) => {
+          if (!root.contains(e.target)) {
+            list.classList.add("hidden");
+            root.classList.remove("open");
+          }
+        });
+      }
+
+      /* —— Portal 邮箱 chips —— */
+      function pChipsBind(id, initial = []) {
+        const root = document.getElementById(id);
+        if (!root) return;
+        root._vals = [...initial];
+        const input = root.querySelector("input");
+        const box = root.querySelector(".p-chips");
+        const draw = () => {
+          box.innerHTML = root._vals
+            .map((v) => `<span class="p-chip"><span>${v}</span><button type="button" data-x="${v}">✕</button></span>`)
+            .join("");
+        };
+        const add = () => {
+          const v = input.value.trim();
+          if (!v) return;
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))
+            return toast("邮箱格式不正确，示例 name@company.com", "err");
+          if (!root._vals.includes(v)) root._vals.push(v);
+          input.value = "";
+          draw();
+        };
+        root.querySelector("[data-add]").addEventListener("click", add);
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            add();
+          }
+        });
+        box.addEventListener("click", (e) => {
+          const x = e.target.closest("[data-x]");
+          if (x) {
+            root._vals = root._vals.filter((v) => v !== x.dataset.x);
+            draw();
+          }
+        });
+        draw();
+      }
+
+      function pageOpen() {
+        const plat = userPlatform();
+        const myApps = D.openApps.filter((o) => o.contract === user.contract);
+        const tzOpts = D.timezones.map((t) => `<option>${t}</option>`).join("");
+        $("#page").innerHTML = `
+          <div class="p-card">
+            <div class="p-card-hd">
+              <h3>提交开户申请</h3>
+              <span class="meta">按平台要求填写开户资料，提交后由媒介确认</span>
+            </div>
+            <div class="form-grid two">
+              <div class="field"><label>平台<span class="req">*</span></label>
+                <select id="po-plat"><option>TikTok</option><option>Kwai</option></select></div>
+              <div class="field"><label>签约主体</label><input value="${user.contract}" readonly /></div>
+              <div class="field"><label>开户主体<span class="req">*</span></label>
+                <input id="po-e" placeholder="开户公司主体名称" /></div>
+              <div class="field"><label>开户数量<span class="req">*</span></label>
+                <input id="po-q" type="number" min="1" step="1" value="1" /></div>
+              <div class="field"><label>产品链接<span class="req">*</span></label>
+                <input id="po-link" maxlength="255" placeholder="https:// 开头，不超过 255 字符" /></div>
+              <div class="field"><label>产品类型<span class="req">*</span></label>
+                <select id="po-pt"><option>App 应用</option><option>电商</option><option>游戏</option><option>其他</option></select></div>
+              <div class="field"><label>广告账户名称<span class="req">*</span></label>
+                <input id="po-an" placeholder="如 XH_TT_New" /></div>
+              <div class="field"><label>账户时区<span class="req">*</span></label>
+                <select id="po-tz">${tzOpts}</select></div>
+              <div class="field"><label>账户币种<span class="req">*</span></label>
+                <select id="po-cur"><option>USD</option><option>BRL</option></select></div>
+              <div class="field"><label>绑定BC<span class="req">*</span></label>
+                <div class="p-ms" id="po-bc" data-ph="选择 BC（可多选）">
+                  <div class="p-ms-ctl"></div>
+                  <svg class="p-ms-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+                  <div class="p-ms-list hidden"></div>
+                </div>
+              </div>
+            </div>
+            <div class="field" style="margin-top:14px"><label>绑定邮箱<span class="req">*</span></label>
+              <div id="po-mails">
+                <div class="p-chips-row">
+                  <input type="email" placeholder="输入邮箱，回车或点「+」添加" />
+                  <button type="button" class="btn btn-ghost" data-add>＋ 添加</button>
+                </div>
+                <div class="p-chips"></div>
+              </div>
+            </div>
+            <div class="field" style="margin-top:14px">
+              <label>营业执照附件（PDF）<span class="req">*</span></label>
+              <div class="upload-zone" id="po-up">点击选择营业执照文件<br><strong>仅支持 PDF</strong></div>
+            </div>
+            <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px">
+              <button class="btn btn-ghost" onclick="location.hash='#/accounts'">取消</button>
+              <button class="btn btn-primary" id="po-sub">提交开户申请</button>
+            </div>
+          </div>
+          <div class="p-card">
+            <div class="p-card-hd">
+              <h3>申请记录</h3>
+              <span class="meta">状态由媒介确认后自动更新</span>
+            </div>
+            <div class="p-table-wrap"><table class="p-table">
+              <thead><tr>
+                <th>平台</th><th>开户主体</th><th>开户数量</th><th>绑定BC</th><th>状态</th><th>提交时间</th>
+              </tr></thead>
+              <tbody>
+                ${
+                  myApps.length
+                    ? myApps
+                        .map(
+                          (o) => `<tr>
+                          <td>${mediaChip(o.media || "TikTok")}</td>
+                          <td>${o.entity}</td>
+                          <td>${o.qty}</td>
+                          <td>${o.bc}</td>
+                          <td>${badge(o.status)}</td>
+                          <td style="color:#8f959e">${o.submitted || o.time}</td>
+                        </tr>`
+                        )
+                        .join("")
+                    : `<tr><td colspan="6" style="text-align:center;color:#8f959e;padding:32px">暂无申请记录，提交后在此查看进度</td></tr>`
+                }
+              </tbody>
+            </table></div>
+          </div>`;
+
+        const bcOpts = () => ($("#po-plat").value === "Kwai" ? D.bcs.KWAI : D.bcs[plat]);
+        pMsBind("po-bc", bcOpts());
+        $("#po-plat").addEventListener("change", () => {
+          const root = $("#po-bc");
+          root.querySelector(".p-ms-ctl").replaceWith(root.querySelector(".p-ms-ctl").cloneNode(false));
+          root.querySelector(".p-ms-list").replaceWith(root.querySelector(".p-ms-list").cloneNode(false));
+          root.querySelector(".p-ms-list").classList.add("hidden");
+          pMsBind("po-bc", bcOpts());
+        });
+        pChipsBind("po-mails", [user.email]);
+
+        let license = "";
+        $("#po-up")?.addEventListener("click", () => {
+          license = `${$("#po-e").value.trim() || "business"}_license.pdf`;
+          $("#po-up").innerHTML = `已选择：${license}<br><strong>点击重新选择</strong>`;
+        });
+        $("#po-sub")?.addEventListener("click", () => {
+          const media = $("#po-plat").value;
+          const entity = $("#po-e").value.trim();
+          const link = $("#po-link").value.trim();
+          const an = $("#po-an").value.trim();
+          const qty = Number($("#po-q").value);
+          const tz = $("#po-tz").value;
+          const bc = ($("#po-bc")._sel || []).slice();
+          const mails = $("#po-mails")._vals || [];
+          if (!entity) return toast("请填写开户主体", "err");
+          if (!qty || qty < 1 || !Number.isInteger(qty))
+            return toast("开户数量须为正整数", "err");
+          if (!link) return toast("请填写产品链接", "err");
+          if (link.length > 255) return toast("产品链接不能超过 255 个字符", "err");
+          if (!an) return toast("请填写广告账户名称", "err");
+          if (!bc.length) return toast("请至少选择一个绑定 BC", "err");
+          if (!mails.length) return toast("请至少添加一个绑定邮箱", "err");
+          if (!license) return toast("请上传营业执照 PDF", "err");
+          const row = {
+            id: uid("o"),
+            contract: user.contract,
+            entity,
+            qty,
+            an,
+            bc: bc.join(", "),
+            emails: mails.join(", "),
+            license,
+            status: "待开户",
+            time: "—",
+            submitted: fmtDateTime(),
+            platform: plat,
+            media,
+            tz,
+            cur: $("#po-cur").value,
+            from: user.contract,
+          };
+          D.openApps.unshift(row);
+          D.demands.unshift({
+            id: uid("d"),
+            from: user.contract,
+            type: "开户需求",
+            contract: user.contract,
+            account: "—",
+            openAppId: row.id,
+            detail: `开户申请：${media}，${qty}个账户`,
+            time: fmtDateTime(),
+            status: "待确认",
+            platform: plat,
+          });
+          D.log(`门户提交开户申请：${media}，${qty}个账户`, user.contract);
+          if (D.save) D.save();
+          toast("开户申请已提交 · 等待媒介确认");
+          pageOpen();
+        });
+      }
+
+      function pageRecharge() {
+        const txId = `SL-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${String(
+          Math.floor(Math.random() * 900) + 100
+        )}`;
+        $("#page").innerHTML = `
+          <div class="p-card">
+            <div class="p-card-hd">
+              <h3>水单充值</h3>
+              <span class="meta">当前版本仅支持水单充值 · 默认 USD</span>
+            </div>
+            <div class="form-grid two">
+              <div class="field">
+                <label>交易ID</label>
+                <input id="tx-id" value="${txId}" readonly />
+              </div>
+              <div class="field">
+                <label>交易金额 (USD)<span class="req">*</span></label>
+                <input id="tx-amt" type="number" step="0.0001" min="0" placeholder="支持最多小数点后四位" />
+              </div>
+            </div>
+            <div class="field" style="margin-top:14px">
+              <label>水单附件<span class="req">*</span></label>
+              <div class="upload-zone" id="tx-up">
+                上传水单，支持 PDF / JPG / PNG 等常见格式<br><strong>点击选择文件</strong>
+              </div>
+            </div>
+            <div style="margin-top:18px;display:flex;justify-content:flex-end">
+              <button class="btn btn-primary" id="tx-sub">提交确认</button>
+            </div>
+          </div>
+          <div class="p-card">
+            <div class="p-card-hd">
+              <h3>充值历史</h3>
+              <span class="meta">财务确认后状态自动更新</span>
+            </div>
+            <div class="p-toolbar">
+              <input id="rh-id" placeholder="交易ID" />
+              <input id="rh-from" type="date" title="提交时间起" />
+              <input id="rh-to" type="date" title="提交时间止" />
+              <select id="rh-st"><option value="">提交状态</option><option>待充值</option><option>驳回</option><option>充值成功</option></select>
+            </div>
+            <div class="p-table-wrap"><table class="p-table">
+              <thead><tr>
+                <th>交易ID</th><th>金额</th><th>提交时间</th><th>提交状态</th>
+              </tr></thead>
+              <tbody id="rh-tbody"></tbody>
+            </table></div>
+          </div>`;
+        let uploaded = false;
+        $("#tx-up")?.addEventListener("click", () => {
+          uploaded = true;
+          $("#tx-up").innerHTML = "已选择：bank_slip.pdf<br><strong>点击重新选择</strong>";
+        });
+        $("#tx-sub")?.addEventListener("click", () => {
+          const amt = Number($("#tx-amt").value);
+          const id = $("#tx-id").value;
+          if (!amt || amt <= 0) return toast("请输入大于 0 的交易金额", "err");
+          if (!uploaded) return toast("请上传水单附件", "err");
+          const time = fmtDateTime();
+          D.portalHistory.unshift({ id, time, status: "待充值", amount: amt });
+          D.slips.unshift({
+            id,
+            contract: user.contract,
+            amount: amt,
+            time,
+            status: "待确认",
+            platform: userPlatform(),
+          });
+          D.log(`门户提交水单 ${id}`, user.contract);
+          if (D.save) D.save();
+          toast(`水单 ${id} 已提交 · 等待财务确认`);
+          pageRecharge();
+        });
+
+        const statusOf = (h) => {
+          const slip = D.slips.find((s) => s.id === h.id);
+          let st = h.status;
+          if (slip) {
+            if (slip.status === "已确认") st = "充值成功";
+            if (slip.status === "已驳回") st = "驳回";
+            if (slip.status === "待确认") st = "待充值";
+          }
+          return st;
+        };
+        const drawRh = () => {
+          const idKw = ($("#rh-id")?.value || "").trim().toLowerCase();
+          const from = $("#rh-from")?.value || "";
+          const to = $("#rh-to")?.value || "";
+          const st = $("#rh-st")?.value || "";
+          const rows = D.portalHistory
+            .filter((h) => {
+              const stVal = statusOf(h);
+              if (idKw && !h.id.toLowerCase().includes(idKw)) return false;
+              if (from && h.time < from) return false;
+              if (to && h.time > to + " 23:59:59") return false;
+              if (st && stVal !== st) return false;
+              return true;
+            })
+            .map(
+              (h) => `<tr>
+                <td>${h.id}</td>
+                <td class="money">$${fmtMoney(h.amount || 0)}</td>
+                <td>${h.time}</td>
+                <td>${badge(statusOf(h))}</td>
+              </tr>`
+            )
+            .join("");
+          $("#rh-tbody").innerHTML =
+            rows ||
+            `<tr><td colspan="4" style="text-align:center;color:#8f959e;padding:36px">无匹配记录</td></tr>`;
+        };
+        ["rh-id", "rh-from", "rh-to", "rh-st"].forEach((id) => {
+          document.getElementById(id)?.addEventListener("input", drawRh);
+        });
+        drawRh();
+      }
+
+      /* icons — stroke 1.6 to match soft BC UI icons */
+      function iconWallet() {
+        return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18M15.5 14.5h2"/></svg>`;
+      }
+      function iconPlus() {
+        return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>`;
+      }
+      function iconCard() {
+        return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18"/></svg>`;
+      }
+      function iconBell() {
+        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 9a6 6 0 1 1 12 0c0 7 3 7 3 7H3s3 0 3-7"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>`;
+      }
+      function iconHelp() {
+        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.2a2.4 2.4 0 1 1 3.3 2.2c-.7.4-1.4.9-1.4 1.7V14"/><circle cx="12" cy="17" r="0.7" fill="currentColor" stroke="none"/></svg>`;
+      }
+      function iconPlusSm() {
+        return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7" stroke-linecap="round"/></svg>`;
+      }
+      function iconCardSm() {
+        return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18"/></svg>`;
+      }
+      function iconWalletSm() {
+        return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18"/></svg>`;
+      }
+      function iconLinkSm() {
+        return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l1.5-1.5a5 5 0 0 0-7-7L11 6"/><path d="M14 11a5 5 0 0 0-7.5-.5L5 12a5 5 0 0 0 7 7l1-1"/></svg>`;
+      }
+      function iconHorn() {
+        return `<svg class="ico-horn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4a1 1 0 0 0 1 1h3l6 4V5L7 9H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/></svg>`;
+      }
+      function iconTiktok() {
+        return `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 3c.4 2.2 1.8 3.8 4 4.1v3c-1.6 0-3-.5-4-1.4v6.2a5.9 5.9 0 1 1-6.6-5.9v3.2a2.8 2.8 0 1 0 3.5 2.7V3h3.1z"/></svg>`;
+      }
+      function iconKwai() {
+        return `<svg viewBox="0 0 24 24"><text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">K</text></svg>`;
+      }
+      /* soft 3D-style illustrations for the right rail (ref: coin / chart renders) */
+      function artCoins() {
+        return `<svg width="58" height="52" viewBox="0 0 58 52" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="coinA" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffe39a"/><stop offset="1" stop-color="#ffaf1e"/>
+            </linearGradient>
+            <linearGradient id="coinB" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#fff3ce"/><stop offset="1" stop-color="#ffc443"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="30" cy="47" rx="21" ry="4" fill="rgba(21,58,131,.22)"/>
+          <rect x="4" y="6" width="30" height="21" rx="4.5" fill="rgba(255,255,255,.32)"/>
+          <rect x="8" y="11" width="22" height="3.5" rx="1.75" fill="rgba(255,255,255,.55)"/>
+          <circle cx="19" cy="30" r="12" fill="url(#coinA)"/>
+          <circle cx="38" cy="27" r="16" fill="url(#coinB)" stroke="#f2a308" stroke-width="1"/>
+          <circle cx="38" cy="27" r="11.6" fill="none" stroke="#f0a81c" stroke-width="1.3" opacity=".7"/>
+          <path d="M38 20.5v13M34.8 23.6h4.9a2.4 2.4 0 1 1 0 4.8h-3.4a2.4 2.4 0 1 0 0 4.8h5.2" stroke="#b36d00" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+        </svg>`;
+      }
+      function artBars() {
+        return `<svg width="58" height="54" viewBox="0 0 58 54" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="barA" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#8f9bff"/><stop offset="1" stop-color="#5f6fff"/>
+            </linearGradient>
+            <linearGradient id="barB" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#d3daff"/><stop offset="1" stop-color="#9aa8ff"/>
+            </linearGradient>
+            <linearGradient id="barC" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#7fd8ff"/><stop offset="1" stop-color="#3aa4ff"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="29" cy="49" rx="22" ry="4" fill="#e9edfb"/>
+          <rect x="9" y="25" width="10" height="23" rx="3.5" fill="url(#barB)"/>
+          <rect x="23" y="12" width="10" height="36" rx="3.5" fill="url(#barA)"/>
+          <rect x="37" y="20" width="10" height="28" rx="3.5" fill="url(#barC)"/>
+          <circle cx="46" cy="9" r="2.2" fill="#ffb14d"/>
+          <circle cx="12" cy="14" r="1.7" fill="#5f6fff" opacity=".45"/>
+        </svg>`;
+      }
+
+      // sync portal history status from slips when viewing
+      function syncHistory() {
+        D.portalHistory.forEach((h) => {
+          const s = D.slips.find((x) => x.id === h.id);
+          if (!s) return;
+          if (s.status === "已确认") h.status = "充值成功";
+          if (s.status === "已驳回") h.status = "驳回";
+          if (s.status === "待确认") h.status = "待充值";
+        });
+      }
+
+      window.addEventListener("hashchange", () => {
+        syncHistory();
+        render();
+      });
+      if (!location.hash) location.hash = authed ? "#/accounts" : "#/login";
+      syncHistory();
+      render();
+    </script>
+  </body>
+</html>

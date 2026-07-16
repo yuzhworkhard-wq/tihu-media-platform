@@ -1,0 +1,3 @@
+{"file": ".trellis/tasks/07-15-prd-alignment-hifi/research/audit-findings.md", "reason": "验收 = §A/§B/§C 逐条销项 + §E 决策符合性"}
+{"file": ".trellis/tasks/07-15-prd-alignment-hifi/research/v1.0-prd-source.md", "reason": "对照 PRD 原文核对字段/筛选/弹窗/流转"}
+{"file": "design-system/MASTER.md", "reason": "视觉一致性检查基准（Portal token 不得被改动）"}

@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/07-15-prd-alignment-hifi/research/audit-findings.md", "reason": "审查全文：硬 bug、术语泄漏、PRD 逐条未对齐清单（§A/§B/§C 是销项清单）与已锁定方向决策"}
+{"file": ".trellis/tasks/07-15-prd-alignment-hifi/research/v1.0-prd-source.md", "reason": "V1.0 PRD 原文副本——字段/筛选/弹窗/状态流转的唯一事实来源"}
+{"file": "design-system/MASTER.md", "reason": "双端设计 token 现状；Portal 段不许动，Admin 段按 design.md §1 更新"}
+{"file": "docs/coverage-matrix.md", "reason": "现有覆盖声明（收尾时如实更新）"}

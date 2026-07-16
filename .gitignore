@@ -1,0 +1,16 @@
+# 依赖与构建产物（早期 React 方案残留，demo 为纯静态不需要）
+node_modules/
+.vite/
+dist/
+
+# 浏览器自动化产物
+.playwright-mcp/
+
+# 系统文件
+.DS_Store
+*.log
+
+# 编辑器
+.idea/
+.vscode/
+*.swp
