@@ -429,7 +429,7 @@
               <span class="meta">签约主体：${user.contract}</span>
             </div>
             <div class="p-toolbar">
-              <select id="f-media"><option value="">媒体</option><option>TikTok</option><option>Kwai</option></select>
+              ${uiSelectHtml("f-media", [{ v: "", label: "媒体" }, "TikTok", "Kwai"], { placeholder: "媒体" })}
               <input id="f-entity" placeholder="开户主体" />
               <input id="f-name" placeholder="账户名" />
               <input id="f-id" placeholder="账户ID" />
@@ -444,7 +444,7 @@
           </div>`;
 
         const applyFilter = () => {
-          const media = $("#f-media")?.value || "";
+          const media = uiSelVal("f-media");
           const entity = ($("#f-entity")?.value || "").trim().toLowerCase();
           const name = ($("#f-name")?.value || "").trim().toLowerCase();
           const id = ($("#f-id")?.value || "").trim().toLowerCase();
@@ -461,7 +461,7 @@
         ["f-media", "f-entity", "f-name", "f-id"].forEach((id) => {
           const el = document.getElementById(id);
           if (!el) return;
-          el.addEventListener(id === "f-media" ? "change" : "input", applyFilter);
+          ["input", "change"].forEach((ev) => el.addEventListener(ev, applyFilter));
         });
       }
 
@@ -516,6 +516,11 @@
         };
         drawCtl();
         drawList();
+        const closeMs = () => {
+          list.classList.add("hidden");
+          root.classList.remove("open");
+          uiUnpinPanel(list);
+        };
         ctl.addEventListener("click", (e) => {
           const x = e.target.closest("[data-x]");
           if (x) {
@@ -524,9 +529,13 @@
             drawList();
             return;
           }
-          const wasOpen = !list.classList.contains("hidden");
-          list.classList.toggle("hidden", wasOpen);
-          root.classList.toggle("open", !wasOpen);
+          if (!list.classList.contains("hidden")) {
+            closeMs();
+          } else {
+            list.classList.remove("hidden");
+            root.classList.add("open");
+            uiPinPanel(root, list, closeMs, { matchWidth: true });
+          }
         });
         list.addEventListener("change", (e) => {
           const cb = e.target.closest("input[type=checkbox]");
@@ -537,12 +546,6 @@
             root._sel = root._sel.filter((v) => v !== cb.dataset.v);
           }
           drawCtl();
-        });
-        document.addEventListener("click", (e) => {
-          if (!root.contains(e.target)) {
-            list.classList.add("hidden");
-            root.classList.remove("open");
-          }
         });
       }
 
@@ -587,7 +590,6 @@
       function pageOpen() {
         const plat = userPlatform();
         const myApps = D.openApps.filter((o) => o.contract === user.contract);
-        const tzOpts = D.timezones.map((t) => `<option>${t}</option>`).join("");
         $("#page").innerHTML = `
           <div class="p-card">
             <div class="p-card-hd">
@@ -596,7 +598,7 @@
             </div>
             <div class="form-grid two">
               <div class="field"><label>平台<span class="req">*</span></label>
-                <select id="po-plat"><option>TikTok</option><option>Kwai</option></select></div>
+                ${uiSelectHtml("po-plat", ["TikTok", "Kwai"], { value: "TikTok" })}</div>
               <div class="field"><label>签约主体</label><input value="${user.contract}" readonly /></div>
               <div class="field"><label>开户主体<span class="req">*</span></label>
                 <input id="po-e" placeholder="开户公司主体名称" /></div>
@@ -605,13 +607,13 @@
               <div class="field"><label>产品链接<span class="req">*</span></label>
                 <input id="po-link" maxlength="255" placeholder="https:// 开头，不超过 255 字符" /></div>
               <div class="field"><label>产品类型<span class="req">*</span></label>
-                <select id="po-pt"><option>App 应用</option><option>电商</option><option>游戏</option><option>其他</option></select></div>
+                ${uiSelectHtml("po-pt", ["App 应用", "电商", "游戏", "其他"], { value: "App 应用" })}</div>
               <div class="field"><label>广告账户名称<span class="req">*</span></label>
                 <input id="po-an" placeholder="如 XH_TT_New" /></div>
               <div class="field"><label>账户时区<span class="req">*</span></label>
-                <select id="po-tz">${tzOpts}</select></div>
+                ${uiSelectHtml("po-tz", D.timezones, { value: D.timezones[0] })}</div>
               <div class="field"><label>账户币种<span class="req">*</span></label>
-                <select id="po-cur"><option>USD</option><option>BRL</option></select></div>
+                ${uiSelectHtml("po-cur", ["USD", "BRL"], { value: "USD" })}</div>
               <div class="field"><label>绑定BC<span class="req">*</span></label>
                 <div class="p-ms" id="po-bc" data-ph="选择 BC（可多选）">
                   <div class="p-ms-ctl"></div>
@@ -668,7 +670,7 @@
             </table></div>
           </div>`;
 
-        const bcOpts = () => ($("#po-plat").value === "Kwai" ? D.bcs.KWAI : D.bcs[plat]);
+        const bcOpts = () => (uiSelVal("po-plat") === "Kwai" ? D.bcs.KWAI : D.bcs[plat]);
         pMsBind("po-bc", bcOpts());
         $("#po-plat").addEventListener("change", () => {
           const root = $("#po-bc");
@@ -685,12 +687,12 @@
           $("#po-up").innerHTML = `已选择：${license}<br><strong>点击重新选择</strong>`;
         });
         $("#po-sub")?.addEventListener("click", () => {
-          const media = $("#po-plat").value;
+          const media = uiSelVal("po-plat");
           const entity = $("#po-e").value.trim();
           const link = $("#po-link").value.trim();
           const an = $("#po-an").value.trim();
           const qty = Number($("#po-q").value);
-          const tz = $("#po-tz").value;
+          const tz = uiSelVal("po-tz");
           const bc = ($("#po-bc")._sel || []).slice();
           const mails = $("#po-mails")._vals || [];
           if (!entity) return toast("请填写开户主体", "err");
@@ -717,7 +719,7 @@
             platform: plat,
             media,
             tz,
-            cur: $("#po-cur").value,
+            cur: uiSelVal("po-cur"),
             from: user.contract,
           };
           D.openApps.unshift(row);
@@ -787,9 +789,9 @@
             </div>
             <div class="p-toolbar">
               <input id="rh-id" placeholder="交易ID" />
-              <input id="rh-from" type="date" title="提交时间起" />
-              <input id="rh-to" type="date" title="提交时间止" />
-              <select id="rh-st"><option value="">提交状态</option><option>待充值</option><option>驳回</option><option>充值成功</option></select>
+              ${uiDateHtml("rh-from", { placeholder: "提交起" })}
+              ${uiDateHtml("rh-to", { placeholder: "提交止" })}
+              ${uiSelectHtml("rh-st", [{ v: "", label: "提交状态" }, "待充值", "驳回", "充值成功"], { placeholder: "提交状态" })}
             </div>
             <div class="p-table-wrap"><table class="p-table">
               <thead><tr>
@@ -839,9 +841,9 @@
         };
         const drawRh = () => {
           const idKw = ($("#rh-id")?.value || "").trim().toLowerCase();
-          const from = $("#rh-from")?.value || "";
-          const to = $("#rh-to")?.value || "";
-          const st = $("#rh-st")?.value || "";
+          const from = uiDateVal("rh-from");
+          const to = uiDateVal("rh-to");
+          const st = uiSelVal("rh-st");
           const rows = myHistory()
             .filter((h) => {
               const stVal = statusOf(h);
@@ -865,7 +867,9 @@
             `<tr><td colspan="4" style="text-align:center;color:#8f959e;padding:36px">无匹配记录</td></tr>`;
         };
         ["rh-id", "rh-from", "rh-to", "rh-st"].forEach((id) => {
-          document.getElementById(id)?.addEventListener("input", drawRh);
+          ["input", "change"].forEach((ev) =>
+            document.getElementById(id)?.addEventListener(ev, drawRh)
+          );
         });
         drawRh();
       }

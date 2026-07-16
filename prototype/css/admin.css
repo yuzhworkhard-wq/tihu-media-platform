@@ -48,6 +48,12 @@ body.admin {
   min-height: 100vh;
   font-size: 13px;
   line-height: 1.5;
+  /* 共享控件浮层主题（飞书蓝） */
+  --ui-pop-primary: var(--a-primary);
+  --ui-pop-primary-soft: var(--a-primary-soft);
+  --ui-pop-border: var(--a-border);
+  --ui-pop-radius: 8px;
+  --ui-pop-shadow: var(--a-sh-pop);
 }
 body.admin .num,
 body.admin .money {
@@ -1098,10 +1104,33 @@ body.admin .modal-backdrop {
   background: var(--a-page);
 }
 .a-ms-item input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
   flex-shrink: 0;
-  accent-color: var(--a-primary);
+  border: 1.5px solid var(--a-border);
+  border-radius: 4px;
+  background: #fff;
+  position: relative;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.a-ms-item input[type="checkbox"]:checked {
+  background: var(--a-primary);
+  border-color: var(--a-primary);
+}
+.a-ms-item input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 4.5px;
+  top: 1.5px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 .a-chip {
   display: inline-flex;

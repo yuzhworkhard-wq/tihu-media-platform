@@ -171,9 +171,7 @@
                 <button data-p="B" class="${D.platform === "B" ? "active" : ""}">本土 B</button>
               </div>`
             : `<span class="plat-badge ${info.platform === "B" ? "b" : "a"}">${platName(info.platform)}</span>`;
-        const roleOpts = Object.entries(D.roles)
-          .map(([k, r]) => `<option value="${k}" ${D.role === k ? "selected" : ""}>${r.label}</option>`)
-          .join("");
+        const roleOpts = Object.entries(D.roles).map(([k, r]) => ({ v: k, label: r.label }));
         return `
         <div class="a-app">
           <aside class="a-sidebar">
@@ -192,7 +190,7 @@
               </div>
               <div class="a-top-right">
                 <label class="a-user">身份
-                  <select id="role-sel">${roleOpts}</select>
+                  ${uiSelectHtml("role-sel", roleOpts, { value: D.role, cls: "a-role-sel" })}
                 </label>
                 <a class="a-btn a-btn-outline a-btn-sm" href="./portal.html">客户门户</a>
                 <button class="a-btn a-btn-outline a-btn-sm" id="logout">退出</button>
@@ -211,8 +209,8 @@
           toast(`已切换至${platName(D.platform)}业务视图`);
           render();
         });
-        $("#role-sel")?.addEventListener("change", (e) => {
-          D.role = e.target.value;
+        $("#role-sel")?.addEventListener("change", () => {
+          D.role = uiSelVal("role-sel");
           const info = roleInfo();
           D.platform = info.platform === "ALL" ? "ALL" : info.platform;
           toast(`已切换身份：${info.label}`);
@@ -346,8 +344,12 @@
         const open = (kw) => {
           renderList(kw);
           list.classList.remove("hidden");
+          uiPinPanel(root, list, close, { matchWidth: true });
         };
-        const close = () => list.classList.add("hidden");
+        const close = () => {
+          list.classList.add("hidden");
+          uiUnpinPanel(list);
+        };
         const choose = (v) => {
           root.dataset.value = v;
           input.value = v;
@@ -423,6 +425,11 @@
         };
         drawCtl();
         drawList();
+        const closeMs = () => {
+          list.classList.add("hidden");
+          root.classList.remove("open");
+          uiUnpinPanel(list);
+        };
         ctl.addEventListener("click", (e) => {
           const x = e.target.closest("[data-x]");
           if (x) {
@@ -432,9 +439,13 @@
             onChange && onChange(root._sel);
             return;
           }
-          const wasOpen = !list.classList.contains("hidden");
-          list.classList.toggle("hidden", wasOpen);
-          root.classList.toggle("open", !wasOpen);
+          if (!list.classList.contains("hidden")) {
+            closeMs();
+          } else {
+            list.classList.remove("hidden");
+            root.classList.add("open");
+            uiPinPanel(root, list, closeMs, { matchWidth: true });
+          }
         });
         list.addEventListener("change", (e) => {
           const cb = e.target.closest("input[type=checkbox]");
@@ -571,8 +582,8 @@
             <div class="a-toolbar">
               <input id="f-name" placeholder="客户签约主体名称" style="min-width:180px" />
               <div style="min-width:170px">${msHtml("f-sales", "销售（可多选）")}</div>
-              <select id="f-type"><option value="">合作类型</option><option>自投</option><option>代投</option></select>
-              <input id="f-date" type="date" title="签约日期" />
+              ${uiSelectHtml("f-type", [{ v: "", label: "合作类型" }, "自投", "代投"], { placeholder: "合作类型" })}
+              ${uiDateHtml("f-date", { placeholder: "签约日期" })}
               <div class="spacer"></div>
               <button class="a-btn a-btn-outline" id="btn-invite">邀请注册</button>
               <button class="a-btn a-btn-primary" id="btn-new">新建签约主体</button>
@@ -592,8 +603,8 @@
         const filtered = () => {
           const kw = ($("#f-name")?.value || "").trim().toLowerCase();
           const sales = msValues("f-sales");
-          const type = $("#f-type")?.value || "";
-          const date = $("#f-date")?.value || "";
+          const type = uiSelVal("f-type");
+          const date = uiDateVal("f-date");
           return all.filter((c) => {
             if (kw && !c.name.toLowerCase().includes(kw)) return false;
             if (sales.length && !sales.includes(c.sales)) return false;
@@ -605,8 +616,8 @@
 
         const clearFilters = () => {
           $("#f-name").value = "";
-          $("#f-type").value = "";
-          $("#f-date").value = "";
+          uiSelSet("f-type", "");
+          uiDateSet("f-date", "");
           msBind("f-sales", salesOpts, [], () => {
             pg = 1;
             draw();
@@ -640,10 +651,12 @@
           draw();
         });
         ["f-name", "f-type", "f-date"].forEach((id) => {
-          $("#" + id)?.addEventListener("input", () => {
-            pg = 1;
-            draw();
-          });
+          ["input", "change"].forEach((ev) =>
+            $("#" + id)?.addEventListener(ev, () => {
+              pg = 1;
+              draw();
+            })
+          );
         });
         $("#ct-pager").addEventListener("click", (e) => {
           const b = e.target.closest("[data-pg]");
@@ -673,22 +686,22 @@
                   ${isEdit ? `<div class="f-hint">主体名字不可变更</div>` : ""}
                 </div>
                 ${needPlatPick ? `<div class="a-field"><label>业务类型<span class="req">*</span></label>
-                  <select id="m-plat"><option value="A">出海</option><option value="B">本土</option></select>
+                  ${uiSelectHtml("m-plat", [{ v: "A", label: "出海" }, { v: "B", label: "本土" }], { value: "A" })}
                 </div>` : ""}
                 <div class="a-field"><label>销售<span class="req">*</span></label>${ssHtml("m-sales", { placeholder: "搜索选择销售", value: isEdit ? c.sales : "" })}</div>
                 <div class="a-field"><label>联系邮箱<span class="req">*</span></label>
                   <input id="m-email" type="email" value="${isEdit ? esc(c.email) : ""}" placeholder="name@company.com" /></div>
                 <div class="a-field"><label>合作类型<span class="req">*</span></label>
-                  <select id="m-type"><option ${isEdit && c.type === "自投" ? "selected" : ""}>自投</option><option ${isEdit && c.type === "代投" ? "selected" : ""}>代投</option></select></div>
+                  ${uiSelectHtml("m-type", ["自投", "代投"], { value: isEdit ? c.type : "自投" })}</div>
                 <div class="a-field"><label>账期<span class="req">*</span></label>
-                  <select id="m-term"><option ${isEdit && c.term === "预付" ? "selected" : ""}>预付</option><option ${isEdit && c.term === "后付" ? "selected" : ""}>后付</option></select></div>
+                  ${uiSelectHtml("m-term", ["预付", "后付"], { value: isEdit ? c.term : "预付" })}</div>
                 <div class="a-field ${isEdit && c.term === "后付" ? "" : "hidden"}" id="m-days-w"><label>账期天数<span class="req">*</span></label>
                   <input id="m-days" type="number" min="1" value="${isEdit && c.termDays ? c.termDays : ""}" placeholder="如 30" /></div>
                 <div class="a-field"><label>下属账户数</label>
                   <input id="m-acc" value="${isEdit ? c.accounts : 0}" disabled />
                   <div class="f-hint">由绑定该主体的账户数据自动统计</div></div>
                 <div class="a-field"><label>签约日期<span class="req">*</span></label>
-                  <input id="m-date" type="date" value="${isEdit ? c.created : ""}" /></div>
+                  ${uiDateHtml("m-date", { value: isEdit ? c.created : "" })}</div>
                 <div class="a-field span2"><label>备注</label>
                   <textarea id="m-note" placeholder="选填">${isEdit ? esc(c.note || "") : ""}</textarea></div>
               </div>
@@ -703,16 +716,16 @@
         const bindSales = () => ssBind("m-sales", D.sales[plat], () => {});
         bindSales();
         if (needPlatPick) {
-          $("#m-plat").addEventListener("change", (e) => {
-            plat = e.target.value;
+          $("#m-plat").addEventListener("change", () => {
+            plat = uiSelVal("m-plat");
             const root = $("#m-sales");
             root.dataset.value = "";
             root.querySelector(".a-ss-input").value = "";
             bindSales();
           });
         }
-        $("#m-term").addEventListener("change", (e) => {
-          $("#m-days-w").classList.toggle("hidden", e.target.value !== "后付");
+        $("#m-term").addEventListener("change", () => {
+          $("#m-days-w").classList.toggle("hidden", uiSelVal("m-term") !== "后付");
         });
         $("#m-email").addEventListener("blur", () => {
           const v = $("#m-email").value.trim();
@@ -725,9 +738,9 @@
           const name = $("#m-name").value.trim();
           const sales = ssValue("m-sales") || ssText("m-sales");
           const email = $("#m-email").value.trim();
-          const term = $("#m-term").value;
+          const term = uiSelVal("m-term");
           const days = Number($("#m-days")?.value);
-          const date = $("#m-date").value;
+          const date = uiDateVal("m-date");
           let bad = false;
           if (!isEdit && !name) { vErr("m-name", "请填写签约主体名字"); bad = true; }
           if (!sales || !D.sales[plat].includes(sales)) { vErrEl($("#m-sales"), "请从列表中选择销售"); bad = true; }
@@ -740,7 +753,7 @@
           if (isEdit) {
             c.sales = sales;
             c.email = email;
-            c.type = $("#m-type").value;
+            c.type = uiSelVal("m-type");
             c.term = term;
             c.termDays = term === "后付" ? days : 0;
             c.created = date;
@@ -751,7 +764,7 @@
           } else {
             D.contracts.unshift({
               id: uid("c"), name, sales, email,
-              type: $("#m-type").value, term, termDays: term === "后付" ? days : 0,
+              type: uiSelVal("m-type"), term, termDays: term === "后付" ? days : 0,
               accounts: 0, created: date, note: $("#m-note").value.trim(), platform: plat,
             });
             D.recountContracts();
@@ -824,7 +837,7 @@
           <div class="a-card">
             <div class="a-toolbar">
               <div style="min-width:200px">${ssHtml("oa-f-c", { placeholder: "签约主体（可搜索）" })}</div>
-              <select id="oa-f-st"><option value="">状态</option><option>待开户</option><option>开户完成</option></select>
+              ${uiSelectHtml("oa-f-st", [{ v: "", label: "状态" }, "待开户", "开户完成"], { placeholder: "状态" })}
               <div class="spacer"></div>
               <button class="a-btn a-btn-primary" id="oa-new">发起开户申请</button>
             </div>
@@ -843,7 +856,7 @@
 
         const filtered = () => {
           const kw = ssText("oa-f-c").toLowerCase();
-          const st = $("#oa-f-st")?.value || "";
+          const st = uiSelVal("oa-f-st");
           return all.filter((o) => {
             if (kw && !o.contract.toLowerCase().includes(kw)) return false;
             if (st && o.status !== st) return false;
@@ -854,7 +867,7 @@
           const root = $("#oa-f-c");
           root.dataset.value = "";
           root.querySelector(".a-ss-input").value = "";
-          $("#oa-f-st").value = "";
+          uiSelSet("oa-f-st", "");
           pg = 1;
           draw();
         };
@@ -886,7 +899,7 @@
           pg = 1;
           draw();
         });
-        $("#oa-f-st").addEventListener("input", () => {
+        $("#oa-f-st").addEventListener("change", () => {
           pg = 1;
           draw();
         });
@@ -932,7 +945,7 @@
             <div class="a-modal-bd">
               <div class="a-form-grid two">
                 <div class="a-field"><label>平台<span class="req">*</span></label>
-                  <select id="oa-plat"><option>TikTok</option><option>Kwai</option></select></div>
+                  ${uiSelectHtml("oa-plat", ["TikTok", "Kwai"], { value: "TikTok" })}</div>
                 <div class="a-field"><label>签约主体<span class="req">*</span></label>${ssHtml("oa-c", { placeholder: "搜索选择签约主体" })}</div>
                 <div class="a-field"><label>开户主体<span class="req">*</span></label>
                   <input id="oa-e" placeholder="开户公司主体名称" /></div>
@@ -941,12 +954,12 @@
                 <div class="a-field"><label>产品链接<span class="req">*</span></label>
                   <input id="oa-link" maxlength="255" placeholder="https:// 开头，不超过 255 字符" /></div>
                 <div class="a-field"><label>产品类型<span class="req">*</span></label>
-                  <select id="oa-pt"><option>App 应用</option><option>电商</option><option>游戏</option><option>其他</option></select></div>
+                  ${uiSelectHtml("oa-pt", ["App 应用", "电商", "游戏", "其他"], { value: "App 应用" })}</div>
                 <div class="a-field"><label>广告账户名称<span class="req">*</span></label>
                   <input id="oa-an" placeholder="如 XH_TT_New" /></div>
                 <div class="a-field"><label>账户时区<span class="req">*</span></label>${ssHtml("oa-tz", { placeholder: "搜索时区，如 Shanghai" })}</div>
                 <div class="a-field"><label>账户币种<span class="req">*</span></label>
-                  <select id="oa-cur"><option>USD</option><option>BRL</option></select></div>
+                  ${uiSelectHtml("oa-cur", ["USD", "BRL"], { value: "USD" })}</div>
                 <div class="a-field"><label>绑定BC<span class="req">*</span></label>${msHtml("oa-bc", "选择 BC（可多选）")}</div>
                 <div class="a-field span2"><label>绑定邮箱<span class="req">*</span></label>
                   ${chipsHtml("oa-mails")}
@@ -966,7 +979,7 @@
         ssBind("oa-c", contractNames, () => {});
         ssBind("oa-tz", D.timezones, () => {});
         const bcOpts = () => {
-          if ($("#oa-plat").value === "Kwai") return D.bcs.KWAI;
+          if (uiSelVal("oa-plat") === "Kwai") return D.bcs.KWAI;
           if (D.platform === "ALL") {
             const cn = ssValue("oa-c");
             const cObj = D.contracts.find((x) => x.name === cn);
@@ -1012,12 +1025,12 @@
 
           const cObj = D.contracts.find((x) => x.name === contract);
           const plat = cObj ? cObj.platform : D.platform === "ALL" ? "A" : D.platform;
-          const media = $("#oa-plat").value;
+          const media = uiSelVal("oa-plat");
           const row = {
             id: uid("o"), contract, entity, qty, an,
             bc: bc.join(", "), emails: mails.join(", "), license,
             status: "待开户", time: "—", platform: plat, media,
-            tz, cur: $("#oa-cur").value, from: operator(),
+            tz, cur: uiSelVal("oa-cur"), from: operator(),
           };
           D.openApps.unshift(row);
           D.demands.unshift({
@@ -1055,9 +1068,9 @@
               <div style="min-width:190px">${ssHtml("ac-f-c", { placeholder: "签约主体（可搜索）" })}</div>
               <input id="ac-f-e" placeholder="开户主体" />
               <span class="tb-label">开户时间</span>
-              <input id="ac-f-from" type="date" />
-              <input id="ac-f-to" type="date" />
-              <select id="ac-f-op" style="min-width:96px"><option value="">余额</option><option value="gte">≥</option><option value="lte">≤</option></select>
+              ${uiDateHtml("ac-f-from", { placeholder: "起" })}
+              ${uiDateHtml("ac-f-to", { placeholder: "止" })}
+              ${uiSelectHtml("ac-f-op", [{ v: "", label: "余额" }, { v: "gte", label: "≥" }, { v: "lte", label: "≤" }], { placeholder: "余额", cls: "sel-narrow" })}
               <input id="ac-f-val" type="number" placeholder="金额" style="min-width:96px;max-width:110px" />
             </div>
             <p class="hint">余额数据每 4 小时自动更新一次</p>
@@ -1076,9 +1089,9 @@
         const filtered = () => {
           const kw = ssText("ac-f-c").toLowerCase();
           const e = ($("#ac-f-e")?.value || "").trim().toLowerCase();
-          const from = $("#ac-f-from")?.value || "";
-          const to = $("#ac-f-to")?.value || "";
-          const op = $("#ac-f-op")?.value || "";
+          const from = uiDateVal("ac-f-from");
+          const to = uiDateVal("ac-f-to");
+          const op = uiSelVal("ac-f-op");
           const val = parseFloat($("#ac-f-val")?.value);
           return all.filter((a) => {
             if (kw && !a.contract.toLowerCase().includes(kw)) return false;
@@ -1096,7 +1109,10 @@
           const root = $("#ac-f-c");
           root.dataset.value = "";
           root.querySelector(".a-ss-input").value = "";
-          ["ac-f-e", "ac-f-from", "ac-f-to", "ac-f-op", "ac-f-val"].forEach((id) => ($("#" + id).value = ""));
+          ["ac-f-e", "ac-f-val"].forEach((id) => ($("#" + id).value = ""));
+          uiDateSet("ac-f-from", "");
+          uiDateSet("ac-f-to", "");
+          uiSelSet("ac-f-op", "");
           pg = 1;
           draw();
         };
@@ -1185,10 +1201,12 @@
           draw();
         });
         ["ac-f-e", "ac-f-from", "ac-f-to", "ac-f-op", "ac-f-val"].forEach((id) => {
-          $("#" + id)?.addEventListener("input", () => {
-            pg = 1;
-            draw();
-          });
+          ["input", "change"].forEach((ev) =>
+            $("#" + id)?.addEventListener(ev, () => {
+              pg = 1;
+              draw();
+            })
+          );
         });
         $("#ac-pager").addEventListener("click", (e) => {
           const b = e.target.closest("[data-pg]");
@@ -1341,12 +1359,12 @@
           </div>
           <div class="a-card">
             <div class="a-toolbar">
-              <select id="df-type"><option value="">需求类型</option><option>开户需求</option><option>资金需求</option></select>
+              ${uiSelectHtml("df-type", [{ v: "", label: "需求类型" }, "开户需求", "资金需求"], { placeholder: "需求类型" })}
               <div style="min-width:190px">${ssHtml("df-c", { placeholder: "关联签约主体（可搜索）" })}</div>
-              <select id="df-st"><option value="">状态</option><option>待确认</option><option>已确认</option><option>已取消</option></select>
+              ${uiSelectHtml("df-st", [{ v: "", label: "状态" }, "待确认", "已确认", "已取消"], { placeholder: "状态" })}
               <span class="tb-label">提交时间</span>
-              <input id="df-from" type="date" />
-              <input id="df-to" type="date" />
+              ${uiDateHtml("df-from", { placeholder: "起" })}
+              ${uiDateHtml("df-to", { placeholder: "止" })}
               <div class="spacer"></div>
               <button class="a-btn a-btn-primary" id="dm-batch">批量确认</button>
             </div>
@@ -1364,11 +1382,11 @@
           </div>`;
 
         const filtered = () => {
-          const t = $("#df-type")?.value || "";
+          const t = uiSelVal("df-type");
           const kw = ssText("df-c").toLowerCase();
-          const st = $("#df-st")?.value || "";
-          const from = $("#df-from")?.value || "";
-          const to = $("#df-to")?.value || "";
+          const st = uiSelVal("df-st");
+          const from = uiDateVal("df-from");
+          const to = uiDateVal("df-to");
           return all.filter((d) => {
             if (t && d.type !== t) return false;
             if (kw && !d.contract.toLowerCase().includes(kw)) return false;
@@ -1382,7 +1400,10 @@
           const root = $("#df-c");
           root.dataset.value = "";
           root.querySelector(".a-ss-input").value = "";
-          ["df-type", "df-st", "df-from", "df-to"].forEach((id) => ($("#" + id).value = ""));
+          uiSelSet("df-type", "");
+          uiSelSet("df-st", "");
+          uiDateSet("df-from", "");
+          uiDateSet("df-to", "");
           pg = 1;
           draw();
         };
@@ -1487,7 +1508,7 @@
           draw();
         });
         ["df-type", "df-st", "df-from", "df-to"].forEach((id) => {
-          $("#" + id)?.addEventListener("input", () => {
+          $("#" + id)?.addEventListener("change", () => {
             pg = 1;
             draw();
           });
@@ -1534,7 +1555,7 @@
             <div class="a-toolbar">
               <input id="fn-id" placeholder="水单编号" style="min-width:160px" />
               <div style="min-width:200px">${ssHtml("fn-c", { placeholder: "签约主体名称（可搜索）" })}</div>
-              <select id="fn-st"><option value="">状态</option><option>待确认</option><option>已确认</option><option>已驳回</option></select>
+              ${uiSelectHtml("fn-st", [{ v: "", label: "状态" }, "待确认", "已确认", "已驳回"], { placeholder: "状态" })}
             </div>
             <div class="a-table-wrap">
               <table class="a-table">
@@ -1551,7 +1572,7 @@
         const filtered = () => {
           const id = ($("#fn-id")?.value || "").trim().toLowerCase();
           const kw = ssText("fn-c").toLowerCase();
-          const st = $("#fn-st")?.value || "";
+          const st = uiSelVal("fn-st");
           return all.filter((s) => {
             if (id && !s.id.toLowerCase().includes(id)) return false;
             if (kw && !s.contract.toLowerCase().includes(kw)) return false;
@@ -1561,7 +1582,7 @@
         };
         const clearFilters = () => {
           $("#fn-id").value = "";
-          $("#fn-st").value = "";
+          uiSelSet("fn-st", "");
           const root = $("#fn-c");
           root.dataset.value = "";
           root.querySelector(".a-ss-input").value = "";
@@ -1684,10 +1705,12 @@
           draw();
         });
         ["fn-id", "fn-st"].forEach((id) => {
-          $("#" + id)?.addEventListener("input", () => {
-            pg = 1;
-            draw();
-          });
+          ["input", "change"].forEach((ev) =>
+            $("#" + id)?.addEventListener(ev, () => {
+              pg = 1;
+              draw();
+            })
+          );
         });
         $("#fn-pager").addEventListener("click", (e) => {
           const b = e.target.closest("[data-pg]");
@@ -1805,7 +1828,7 @@
           </div>
           <div class="a-card">
             <div class="a-toolbar">
-              <input id="lg-date" type="date" title="操作时间" />
+              ${uiDateHtml("lg-date", { placeholder: "操作时间" })}
               <input id="lg-act" placeholder="操作关键词" style="min-width:180px" />
               <input id="lg-user" placeholder="操作人" />
             </div>
@@ -1819,7 +1842,7 @@
           </div>`;
 
         const filtered = () => {
-          const date = $("#lg-date")?.value || "";
+          const date = uiDateVal("lg-date");
           const act = ($("#lg-act")?.value || "").trim().toLowerCase();
           const user = ($("#lg-user")?.value || "").trim().toLowerCase();
           return all.filter((l) => {
@@ -1830,7 +1853,8 @@
           });
         };
         const clearFilters = () => {
-          ["lg-date", "lg-act", "lg-user"].forEach((id) => ($("#" + id).value = ""));
+          uiDateSet("lg-date", "");
+          ["lg-act", "lg-user"].forEach((id) => ($("#" + id).value = ""));
           pg = 1;
           draw();
         };
@@ -1844,10 +1868,12 @@
           $("#lg-tbody [data-clearf]")?.addEventListener("click", clearFilters);
         }
         ["lg-date", "lg-act", "lg-user"].forEach((id) => {
-          $("#" + id)?.addEventListener("input", () => {
-            pg = 1;
-            draw();
-          });
+          ["input", "change"].forEach((ev) =>
+            $("#" + id)?.addEventListener(ev, () => {
+              pg = 1;
+              draw();
+            })
+          );
         });
         $("#lg-pager").addEventListener("click", (e) => {
           const b = e.target.closest("[data-pg]");
