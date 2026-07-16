@@ -6,6 +6,10 @@ dist/
 # 浏览器自动化产物
 .playwright-mcp/
 
+# 外部 review 工具（Codex/Trellis 多平台）运行时产物，与 demo 无关
+.agents/
+.codex/
+
 # 系统文件
 .DS_Store
 *.log
