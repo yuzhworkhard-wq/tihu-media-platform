@@ -278,8 +278,13 @@
         else pageAccounts();
       }
 
+      // 门户按当前签约主体隔离数据：充值历史仅属本主体
+      function myHistory() {
+        return D.portalHistory.filter((h) => h.contract === user.contract);
+      }
+
       function renderRail(r) {
-        const pendingList = D.portalHistory.filter((h) => h.status === "待充值");
+        const pendingList = myHistory().filter((h) => h.status === "待充值");
         const pendingAmt = pendingList.reduce((s, h) => s + (h.amount || 0), 0);
         $("#rail").innerHTML = `
           <div class="rail-card">
@@ -322,7 +327,7 @@
         /* 账户管理：列表 + 媒体/开户主体/账户名/账户ID 筛选 */
         const all = D.accounts.filter((a) => a.contract === user.contract);
         const totalBal = all.reduce((s, a) => s + a.balance, 0);
-        const pendingList = D.portalHistory.filter((h) => h.status === "待充值");
+        const pendingList = myHistory().filter((h) => h.status === "待充值");
         const rowHtml = (list) =>
           list.length
             ? list
@@ -681,9 +686,19 @@
       }
 
       function pageRecharge() {
-        const txId = `SL-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${String(
-          Math.floor(Math.random() * 900) + 100
-        )}`;
+        // 交易ID 与历史所有交易ID不一致（PRD 3.2.5）
+        const genTxId = () => {
+          const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+          let id;
+          do {
+            id = `SL-${day}-${String(Math.floor(Math.random() * 900) + 100)}`;
+          } while (
+            D.slips.some((s) => s.id === id) ||
+            D.portalHistory.some((h) => h.id === id)
+          );
+          return id;
+        };
+        const txId = genTxId();
         $("#page").innerHTML = `
           <div class="p-card">
             <div class="p-card-hd">
@@ -734,12 +749,15 @@
           $("#tx-up").innerHTML = "已选择：bank_slip.pdf<br><strong>点击重新选择</strong>";
         });
         $("#tx-sub")?.addEventListener("click", () => {
-          const amt = Number($("#tx-amt").value);
+          const rawAmt = ($("#tx-amt").value || "").trim();
+          const amt = Number(rawAmt);
           const id = $("#tx-id").value;
           if (!amt || amt <= 0) return toast("请输入大于 0 的交易金额", "err");
+          if (!/^\d+(\.\d{1,4})?$/.test(rawAmt))
+            return toast("交易金额最多支持小数点后四位", "err");
           if (!uploaded) return toast("请上传水单附件", "err");
           const time = fmtDateTime();
-          D.portalHistory.unshift({ id, time, status: "待充值", amount: amt });
+          D.portalHistory.unshift({ id, contract: user.contract, time, status: "待充值", amount: amt });
           D.slips.unshift({
             id,
             contract: user.contract,
@@ -769,7 +787,7 @@
           const from = $("#rh-from")?.value || "";
           const to = $("#rh-to")?.value || "";
           const st = $("#rh-st")?.value || "";
-          const rows = D.portalHistory
+          const rows = myHistory()
             .filter((h) => {
               const stVal = statusOf(h);
               if (idKw && !h.id.toLowerCase().includes(idKw)) return false;

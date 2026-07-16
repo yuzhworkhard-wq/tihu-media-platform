@@ -828,7 +828,7 @@
               <div class="spacer"></div>
               <button class="a-btn a-btn-primary" id="oa-new">发起开户申请</button>
             </div>
-            <p class="hint">列表仅展示当前用户维度提交的申请数据</p>
+            <p class="hint">${D.platform === "A" ? "仅展示出海 A 业务线的开户申请" : D.platform === "B" ? "仅展示本土 B 业务线的开户申请" : "展示全部业务线的开户申请"}</p>
             <div class="a-table-wrap">
               <table class="a-table">
                 <thead><tr>

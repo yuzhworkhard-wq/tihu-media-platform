@@ -192,12 +192,14 @@
 
     /* —— 门户端充值历史（6，属星河互娱） —— */
     portalHistory: [
-      { id: "SL-20260712-001", time: "2026-07-12 09:08:15", status: "待充值", amount: 5000 },
-      { id: "SL-20260702-005", time: "2026-07-02 10:11:09", status: "充值成功", amount: 8000 },
-      { id: "SL-20260615-003", time: "2026-06-15 11:20:00", status: "充值成功", amount: 8000 },
-      { id: "SL-20260528-002", time: "2026-05-28 09:30:12", status: "充值成功", amount: 3200 },
-      { id: "SL-20260510-004", time: "2026-05-10 14:02:55", status: "驳回", amount: 1500 },
-      { id: "SL-20260421-007", time: "2026-04-21 15:18:36", status: "充值成功", amount: 2600 },
+      { id: "SL-20260712-001", contract: "星河互娱科技有限公司", time: "2026-07-12 09:08:15", status: "待充值", amount: 5000 },
+      { id: "SL-20260702-005", contract: "星河互娱科技有限公司", time: "2026-07-02 10:11:09", status: "充值成功", amount: 8000 },
+      { id: "SL-20260615-003", contract: "星河互娱科技有限公司", time: "2026-06-15 11:20:00", status: "充值成功", amount: 8000 },
+      { id: "SL-20260528-002", contract: "星河互娱科技有限公司", time: "2026-05-28 09:30:12", status: "充值成功", amount: 3200 },
+      { id: "SL-20260510-004", contract: "星河互娱科技有限公司", time: "2026-05-10 14:02:55", status: "驳回", amount: 1500 },
+      { id: "SL-20260421-007", contract: "星河互娱科技有限公司", time: "2026-04-21 15:18:36", status: "充值成功", amount: 2600 },
+      { id: "SL-20260701-014", contract: "南屿出海营销有限公司", time: "2026-07-01 16:40:02", status: "充值成功", amount: 12000 },
+      { id: "SL-20260605-021", contract: "南屿出海营销有限公司", time: "2026-06-05 14:20:41", status: "充值成功", amount: 4500 },
     ],
   };
 
@@ -311,11 +313,12 @@
     return { demand: d, msg: "已驳回 · 需求已取消" };
   };
 
-  /* —— 本地持久化（v2：旧缓存自动废弃） —— */
+  /* —— 本地持久化（v3：portalHistory 增加 contract 字段，旧缓存自动废弃） —— */
   (function persist() {
-    const KEY = "tihu_demo_v2";
+    const KEY = "tihu_demo_v3";
     try {
       localStorage.removeItem("tihu_demo_v1");
+      localStorage.removeItem("tihu_demo_v2");
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const saved = JSON.parse(raw);

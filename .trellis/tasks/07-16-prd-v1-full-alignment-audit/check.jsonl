@@ -1,0 +1,7 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "docs/coverage-matrix.md", "reason": "现有覆盖矩阵"}
+{"file": ".trellis/tasks/07-15-prd-alignment-hifi/research/audit-findings.md", "reason": "上轮审计发现"}
+{"file": "prototype/admin.html", "reason": "Admin原型"}
+{"file": "prototype/portal.html", "reason": "Portal原型"}
+{"file": "prototype/js/data.js", "reason": "数据层"}
+{"file": ".trellis/tasks/07-16-prd-v1-full-alignment-audit/research/v1.0-prd-source.md", "reason": "PRD源文档"}
