@@ -26,5 +26,3 @@ python3 -m http.server 5173
 - 纯 UI Demo：所有交互为前端模拟，localStorage 仅缓存演示态（key `tihu_demo_v2`），无真实后端 / 飞书 OAuth / 持久化服务。
 - 建议浏览宽度 ≥1024，主稿 1440；暂无手机端（<768）。
 - 项目经 Trellis 管理，任务见 `.trellis/tasks/`；最近一次整改 `07-15-prd-alignment-hifi`（审查全文与验收截图在其 `research/`）。
-
-> 注：根目录 `package-lock.json` 与空 `src/` 是早期 React 方案的残留，当前 demo 未使用，可清理。
