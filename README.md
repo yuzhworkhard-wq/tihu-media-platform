@@ -2,7 +2,12 @@
 
 广告代理商内外双端高保真可点击原型，对照 `内部媒介管理平台 V1.0.md` 逐条对齐。纯静态（HTML/CSS/JS，无构建、无后端），双击即可打开。
 
-## 快速预览
+## 在线预览
+
+- **生产环境（Vercel）**：https://tihu-media-platform.vercel.app
+- 入口 / Admin / Portal：`/` · `/admin` · `/portal`
+
+## 本地预览
 
 ```bash
 cd prototype
